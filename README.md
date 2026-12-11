@@ -25,8 +25,8 @@ Watch the videos you've bought on [Gumroad](https://gumroad.com) on your TV. For
 
 ## Install
 
-1. Build it (below).
-2. On the TV, allow installing from unknown sources, then `adb connect <TV address>` and `adb install -r app-release.apk`.
+1. Download **GumTV.apk** from the [latest release](https://github.com/hcallen/GumTV/releases/latest), or build it (below).
+2. On the TV, allow installing from unknown sources, then `adb connect <TV address>` and `adb install -r GumTV.apk`.
 3. Open GumTV, choose **Sign in** and scan the code.
 
 ## Remote
