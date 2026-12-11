@@ -95,9 +95,35 @@ final class Store {
         return Math.max(w == null ? 0 : w.time, v.remoteTime);
     }
 
+    /** Purchases looked into already: 0 when they have videos, else when they were found to have none. */
+    private static SharedPreferences checked() {
+        return App.get().getSharedPreferences("has_videos", Context.MODE_PRIVATE);
+    }
+
+    /** Null when it isn't known, or "no" is a week old: creators add things. */
+    static Boolean hasVideos(String purchaseId) {
+        long none = checked().getLong(purchaseId, -1);
+        if (none == 0) return true;
+        return none > System.currentTimeMillis() - 7L * 24 * 3600 * 1000 ? false : null;
+    }
+
+    static void setHasVideos(String purchaseId, boolean yes) {
+        checked().edit().putLong(purchaseId, yes ? 0 : System.currentTimeMillis()).apply();
+    }
+
+    /** Refresh looks again into purchases that had no videos. */
+    static void recheckVideos() {
+        SharedPreferences.Editor e = checked().edit();
+        for (Map.Entry<String, ?> x : checked().getAll().entrySet()) if (!Long.valueOf(0).equals(x.getValue())) e.remove(x.getKey());
+        e.apply();
+    }
+
     static void signOut() {
         watched().edit().clear().apply();
+        checked().edit().clear().apply();
         Gumroad.forget();
+        News.forget();
+        Stills.forget();
         android.webkit.CookieManager jar = android.webkit.CookieManager.getInstance();
         jar.removeAllCookies(null);
         jar.flush();

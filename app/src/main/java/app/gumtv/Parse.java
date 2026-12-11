@@ -35,6 +35,7 @@ final class Parse {
 
     static final class Product {
         String id = "", title = "", creator = "", thumb = "", variants = "", url = "";
+        boolean membership;
     }
 
     static final class Library {
@@ -125,6 +126,7 @@ final class Parse {
             p.url = str(purchase, "download_url");
             p.variants = str(purchase, "variants");
             p.title = str(product, "name");
+            p.membership = "membership".equals(str(product, "native_type"));
             p.thumb = str(product, "thumbnail_url");
             p.creator = str(product.optJSONObject("creator"), "name");
             lib.products.add(p);
@@ -154,12 +156,15 @@ final class Parse {
             walk(page.opt("description"), videos, placed, found);
             if (found.isEmpty()) continue;
             String title = str(page, "title").trim();
-            if (title.isEmpty() && pages.length() > 1) title = "Untitled";
-            if (!title.isEmpty()) c.entries.add(new Content.Entry(Content.HEADER, title, null, null));
-            c.entries.addAll(found);
+            if (pages.length() > 1) {
+                c.entries.add(Content.Entry.folder(title, found));
+            } else {
+                if (!title.isEmpty()) c.entries.add(Content.Entry.header(title));
+                c.entries.addAll(found);
+            }
         }
 
-        // Files the pages don't mention, or a product without pages: folders first, as Gumroad lists them.
+        // Files the pages don't mention, or a product without pages.
         for (int i = 0; items != null && i < items.length(); i++) {
             JSONObject it = items.optJSONObject(i);
             if (it == null) continue;
@@ -167,13 +172,12 @@ final class Parse {
                 Map<String, Video> inside = new LinkedHashMap<>();
                 collect(it.optJSONArray("children"), inside);
                 List<Content.Entry> found = new ArrayList<>();
-                for (Video v : inside.values()) if (placed.add(v.id)) found.add(entry(videos.get(v.id)));
+                for (Video v : inside.values()) if (placed.add(v.id)) found.add(Content.Entry.video(videos.get(v.id)));
                 if (found.isEmpty()) continue;
-                c.entries.add(new Content.Entry(Content.HEADER, str(it, "name"), null, null));
-                c.entries.addAll(found);
+                c.entries.add(Content.Entry.folder(str(it, "name"), found));
             } else {
                 Video v = videos.get(str(it, "id"));
-                if (v != null && placed.add(v.id)) c.entries.add(entry(v));
+                if (v != null && placed.add(v.id)) c.entries.add(Content.Entry.video(v));
             }
         }
 
@@ -188,14 +192,12 @@ final class Parse {
             JSONObject o = a.optJSONObject(i);
             String url = str(o, urlKey);
             if (!url.startsWith("https://")) continue;
-            if (first) c.entries.add(new Content.Entry(Content.HEADER, header, null, null));
+            if (first) c.entries.add(Content.Entry.header(header));
             first = false;
-            c.entries.add(new Content.Entry(Content.LINK, str(o, "name"), null, url));
+            Content.Entry e = Content.Entry.link(str(o, "name"), url);
+            e.time = time(str(o, "action_at"));
+            c.entries.add(e);
         }
-    }
-
-    private static Content.Entry entry(Video v) {
-        return new Content.Entry(Content.VIDEO, v.title, v, null);
     }
 
     private static void collect(JSONArray items, Map<String, Video> out) {
@@ -219,7 +221,7 @@ final class Parse {
         }
     }
 
-    /** Finds the videos in a page's rich text, keeping folder names as headers. */
+    /** Finds the videos and folders in a page's rich text. */
     private static void walk(Object node, Map<String, Video> videos, Set<String> placed, List<Content.Entry> out) {
         if (node instanceof JSONArray) {
             JSONArray a = (JSONArray) node;
@@ -232,16 +234,14 @@ final class Parse {
         JSONObject attrs = o.optJSONObject("attrs");
         if ("fileEmbed".equals(type)) {
             Video v = videos.get(str(attrs, "id"));
-            if (v != null && placed.add(v.id)) out.add(entry(v));
+            if (v != null && placed.add(v.id)) out.add(Content.Entry.video(v));
             return;
         }
         if ("fileEmbedGroup".equals(type)) {
             List<Content.Entry> inside = new ArrayList<>();
             walk(o.opt("content"), videos, placed, inside);
             if (inside.isEmpty()) return;
-            String name = str(attrs, "name").trim();
-            out.add(new Content.Entry(Content.HEADER, name.isEmpty() ? "Folder" : name, null, null));
-            out.addAll(inside);
+            out.add(Content.Entry.folder(str(attrs, "name"), inside));
             return;
         }
         walk(o.opt("content"), videos, placed, out);

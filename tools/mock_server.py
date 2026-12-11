@@ -11,6 +11,7 @@ PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8787
 MEDIA = os.path.join(tempfile.gettempdir() if len(sys.argv) < 3 else sys.argv[2], "gumtv-mock")
 GUID = "ef64f2fef0d6c776a337050020423fc0"
 positions = {}
+added = []  # GET /mock/add: the creator of course 1 adds two videos, and course 32 (a membership) posts an update
 
 
 def make_media():
@@ -34,7 +35,8 @@ def file(i, name):
 
 
 FILES = [("a", "Welcome"), ("b", "Setting up your workspace"), ("c", "The first real lesson, with quite a long title to see how it wraps"),
-         ("d", "Original file only"), ("e", "Bonus: questions and answers")]
+         ("d", "Original file only"), ("e", "Bonus: questions and answers"),
+         ("f", "Workshop, part 1"), ("g", "Workshop, part 2"), ("h", "Workshop, part 3")]
 
 
 def props_for(path, query):
@@ -43,26 +45,38 @@ def props_for(path, query):
         q = (re.search(r"query=([^&]*)", query) or [0, ""])[1].lower()
         names = [f"Course number {n}" for n in range(1, 34)]
         names = [n for n in names if q in n.lower()]
-        return "Library/Index", {"results": [{"product": {"name": n, "creator": {"name": "Ada Example"}, "thumbnail_url": None},
-                                              "purchase": {"id": n, "download_url": "http://x/d/" + ("gone" if n.endswith("r 2") else "tok"), "variants": None}}
+        return "Library/Index", {"results": [{"product": {"name": n, "creator": {"name": "Ada Example"}, "thumbnail_url": None, "native_type": "membership" if n.endswith(" 32") else "course"},
+                                              "purchase": {"id": n, "download_url": "http://x/d/" + ("gone" if n.endswith("r 2") else "tok1" if n.endswith(" 1") else "tok32" if n.endswith(" 32") else "pdf" if int(n.split()[-1]) % 3 == 0 or int(n.split()[-1]) > 14 and int(n.split()[-1]) < 31 else "tok"), "variants": None}}
                                              for n in names[(page - 1) * 15:page * 15]],
                                  "pagination": {"page": page, "pages": max(1, -(-len(names) // 15))}}
+    if path == "/d/pdf":  # nothing to watch
+        return "UrlRedirects/DownloadPage", {"token": "pdf", "purchase": None, "content": {"rich_content_pages": None, "posts": [], "content_items": [
+            {"type": "file", "id": "x", "file_name": "An e-book", "stream_url": None}]}}
     if path == "/d/gone":
         return "UrlRedirects/MembershipInactive", {}
-    if path == "/d/tok":
+    if path == "/d/post":
+        return "UrlRedirects/DownloadPage", {"token": "post", "purchase": None, "content": {"posts": [], "content_items": [file("n3", "December live session")]}}
+    if path in ("/d/tok", "/d/tok1", "/d/tok32"):
+        more = added if path == "/d/tok1" else []
+        posts = [{"name": "Welcome, members", "action_at": "2026-11-02T10:00:00Z", "view_url": "https://x/d/pdf?purchase_id=1"}] if path == "/d/tok32" else []
+        if added and posts:
+            posts.insert(0, {"name": "December update", "action_at": "2026-12-10T10:00:00Z", "view_url": "https://x/d/post?purchase_id=1"})
         embed = lambda i: {"type": "fileEmbed", "attrs": {"id": i}}
-        return "UrlRedirects/DownloadPage", {"token": "tok", "purchase": {"product_name": "Course", "seller_name": "Ada Example"}, "content": {
-            "content_items": [file(*f) for f in FILES],
+        return "UrlRedirects/DownloadPage", {"token": path[3:], "purchase": {"product_name": "Course", "seller_name": "Ada Example"}, "content": {
+            "content_items": [file(*f) for f in FILES + more],
             "rich_content_pages": [
                 {"title": "Start here", "description": {"type": "doc", "content": [{"type": "paragraph"}, embed("a"), embed("b")]}},
-                {"title": "Lessons", "description": {"type": "doc", "content": [embed("c"), {"type": "fileEmbedGroup", "attrs": {"name": "Extras"}, "content": [embed("d"), embed("e")]}]}}],
-            "posts": []}}
-    if path.startswith("/s/tok/"):
+                {"title": "Lessons", "description": {"type": "doc", "content": [
+                    embed("c"),
+                    {"type": "fileEmbedGroup", "attrs": {"name": "Extras", "expandedByDefault": False}, "content": [embed("d"), embed("e")]},
+                    {"type": "fileEmbedGroup", "attrs": {"name": "Workshop recordings", "expandedByDefault": False}, "content": [embed(i) for i in ["f", "g", "h"] + [m[0] for m in more]]}]}}],
+            "posts": posts}}
+    if re.match(r"/s/(tok\d*|post)/", path):
         return "UrlRedirects/Stream", {"url_redirect_id": "u1", "purchase_id": "p1", "playlist": [
             {"external_id": i, "guid": "real", "title": n, "content_length": 120, "latest_media_location": positions.get(i),
-             "sources": [f"/r/tok/{i}/" + ("stream.smil" if i == "d" else "index.m3u8"), f"/media/{GUID}/v.mp4?sig=1"],
+             "sources": [f"/r/tok/{i}/" + ("stream.smil" if i == "d" else "index.m3u8"), f"/media/{GUID}/" + ("broken.mp4" if i == "g" else f"v.mp4?sig=1&of={i}")],
              "tracks": [{"file": f"/r/tok/{i}/sub/captions.vtt", "label": "English", "kind": "captions"}] if i != "b" else
-                       [{"file": "/missing.vtt", "label": "English", "kind": "captions"}]} for i, n in FILES]}
+                       [{"file": "/missing.vtt", "label": "English", "kind": "captions"}]} for i, n in FILES + [("n1", "Workshop, part 4"), ("n2", "Workshop, part 5"), ("n3", "December live session")]]}
     return None
 
 
@@ -83,13 +97,13 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def media(self, name, kind):
+    def media(self, name, kind, extra=()):
         data = open(os.path.join(MEDIA, name), "rb").read()
         m = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
         if not m:
-            return self.send(200, kind, data, [("Accept-Ranges", "bytes")])
+            return self.send(200, kind, data, [("Accept-Ranges", "bytes"), *extra])
         a, b = int(m[1]), int(m[2] or len(data) - 1)
-        self.send(206, kind, data[a:b + 1], [("Content-Range", f"bytes {a}-{b}/{len(data)}")])
+        self.send(206, kind, data[a:b + 1], [("Content-Range", f"bytes {a}-{b}/{len(data)}"), *extra])
 
     def do_GET(self):
         path, _, query = self.path.partition("?")
@@ -98,6 +112,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, "text/html", ((LOGIN_PAGE if path == "/login" else CODE_PAGE) % alert).encode())
         if path == "/library" and "mock_signed_in" not in self.headers.get("Cookie", ""):
             return self.send(302, "text/plain", b"", [("Location", "/login")])
+        if path == "/mock/add":
+            added[:] = [("n1", "Workshop, part 4"), ("n2", "Workshop, part 5")]
+            return self.send(200, "text/plain", b"added")
         found = props_for(path, query)
         if found:
             data = html.escape(json.dumps({"component": found[0], "props": found[1]}))
@@ -112,7 +129,9 @@ class Handler(BaseHTTPRequestHandler):
             cues = "".join(f"\n00:{s // 60:02d}:{s % 60:02d}.000 --> 00:{s // 60:02d}:{s % 60 + 4:02d}.000 align:center position:50%\nCaption at {s} seconds\n" for s in range(0, 120, 5))
             return self.send(200, "text/vtt", ("WEBVTT\n" + cues).encode())
         if path == "/media/real/v.mp4":
-            return self.media("v.mp4", "video/mp4")
+            day = 1 + "abcdefgh".find(query[-1])  # uploaded on the 1st to 8th of November; later additions on December 10
+            when = f"Sun, {day:02d} Nov 2026 12:00:00 GMT" if query[-2:-1] == "=" else "Thu, 10 Dec 2026 12:00:00 GMT"
+            return self.media("v.mp4", "video/mp4", [("Last-Modified", when)])
         if re.fullmatch(r"/media/\w+\.ts", path):
             return self.media(path[7:], "video/mp2t")
         self.send(404, "text/plain", b"not found")

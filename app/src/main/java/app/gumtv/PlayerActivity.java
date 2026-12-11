@@ -1,6 +1,7 @@
 package app.gumtv;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -75,6 +76,18 @@ public class PlayerActivity extends Activity {
                 .putExtra("product", product).putExtra("thumb", thumb).putExtra("startOver", startOver));
     }
 
+    /** Plays a video; one that's part-way through asks first whether to continue or start again. */
+    static void ask(Activity a, String token, String fileId, String product, String thumb, String title, long pos, long duration) {
+        if (pos <= 0 || Parse.finished(pos, duration)) {
+            open(a, token, fileId, product, thumb);
+            return;
+        }
+        new AlertDialog.Builder(a).setTitle(title)
+                .setItems(new String[]{"Continue from " + Parse.clock(pos), "Start from the beginning"},
+                        (d, which) -> open(a, token, fileId, product, thumb, which == 1))
+                .show();
+    }
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -117,6 +130,7 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        Stills.playing(true);
         // Gumroad's playlist and captions need the session; the video files are on other hosts and get no cookies.
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory().setUserAgent(Http.UA);
         data = new ResolvingDataSource.Factory(http, spec -> {
@@ -181,6 +195,7 @@ public class PlayerActivity extends Activity {
         view.setPlayer(null);
         player.release();
         player = null;
+        Stills.playing(false);
         super.onStop();
     }
 

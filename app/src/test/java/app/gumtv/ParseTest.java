@@ -48,18 +48,45 @@ public class ParseTest {
                 + "{'type':'fileEmbedGroup','attrs':{'name':'Extras'},'content':[{'type':'fileEmbed','attrs':{'id':'a'}},{'type':'fileEmbed','attrs':{'id':'pdf'}}]}]}},"
                 + "{'title':'Reading','description':{'type':'doc','content':[{'type':'fileEmbed','attrs':{'id':'pdf'}}]}}],"
                 + "'posts':[{'id':'x','name':'News','view_url':'https://ada.gumroad.com/p/news?purchase_id=1'}]}}"), null);
-        StringBuilder s = new StringBuilder();
-        for (Content.Entry e : c.entries) s.append(e.type).append(e.title).append('|');
-        assertEquals("0Week 1|1Two|0Extras|1One|1Three|0Updates|2News|", s.toString());
+        assertEquals("Week 1[Two Extras[One]] Three Updates News", tree(c.entries));
         assertEquals("Course", c.title);
+        assertEquals("b", c.videos().get(0).id);
+    }
+
+    /** Folders as Name[contents]. */
+    private static String tree(java.util.List<Content.Entry> entries) {
+        StringBuilder s = new StringBuilder();
+        for (Content.Entry e : entries) {
+            s.append(s.length() > 0 ? " " : "").append(e.title);
+            if (e.type == Content.FOLDER) s.append('[').append(tree(e.inside)).append(']');
+        }
+        return s.toString();
+    }
+
+    @Test
+    public void skipsAFolderThatHoldsEverything() throws Exception {
+        String folder = "{'type':'fileEmbedGroup','attrs':{'name':%s},'content':[{'type':'fileEmbed','attrs':{'id':'%s'}}]}";
+        String start = "{'token':'tok','content':{'content_items':[" + video("a", "One", "") + "," + video("b", "Two", "") + "],'rich_content_pages':[{'title':null,'description':{'type':'doc','content':[";
+        Content two = Parse.content(json(start + String.format(folder, "null", "a") + "," + String.format(folder, "'B'", "b") + "]}}]}}"), "T");
+        assertEquals("Untitled[One] B[Two]", tree(two.entries));
+        assertEquals(two.entries, Content.listing(two.entries));
+        Content one = Parse.content(json("{'token':'tok','content':{'content_items':[{'type':'folder','name':'All','children':[" + video("a", "One", "") + "]}]}}"), "T");
+        assertEquals("One", tree(Content.listing(one.entries)));
+    }
+
+    @Test
+    public void keysEverythingInAPurchase() throws Exception {
+        Content c = Parse.content(json("{'token':'tok','content':{'content_items':[" + video("a", "One", "") + ",{'type':'folder','name':'F','children':[" + video("b", "Two", "")
+                + "]}],'posts':[{'name':'News','view_url':'https://ada.gumroad.com/p/news?purchase_id=1'}]}}"), "T");
+        assertEquals("[a, b, /p/news]", News.keys(c.entries).keySet().toString());
+        assertEquals("/d/abc", News.key("https://gumroad.com/d/abc"));
     }
 
     @Test
     public void listsFoldersWithoutPages() throws Exception {
         Content c = Parse.content(json("{'token':'tok','content':{'rich_content_pages':null,'content_items':[{'type':'folder','id':'f','name':'Part 1','children':["
                 + video("a", "One", ",'latest_media_location':{'location':90,'unit':'seconds','timestamp':'2026-01-02T03:04:05.678Z'}") + "]}," + video("b", "Two", "") + "]}}"), "Given");
-        assertEquals(3, c.entries.size());
-        assertEquals("Part 1", c.entries.get(0).title);
+        assertEquals("Part 1[One] Two", tree(c.entries));
         assertEquals(90, c.videos().get(0).remotePosSec);
         assertEquals("2026-01-02T03:04:05.000Z", Parse.iso(c.videos().get(0).remoteTime));
         assertEquals("Given", c.title);

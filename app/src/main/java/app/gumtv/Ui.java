@@ -89,6 +89,29 @@ final class Ui {
         return i;
     }
 
+    /** A picture that shows a play mark until it has something better. */
+    static ImageView videoPicture(Context c) {
+        ImageView i = picture(c);
+        android.graphics.drawable.LayerDrawable l = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                new android.graphics.drawable.ColorDrawable(0xFF2A2A2A), c.getDrawable(R.drawable.ic_video)});
+        l.setLayerGravity(1, android.view.Gravity.CENTER);
+        l.setLayerSize(1, dp(c, 26), dp(c, 26));
+        i.setBackground(l);
+        return i;
+    }
+
+    /** The "New" label. */
+    static TextView badge(Context c) {
+        TextView t = text(c, "New", 12, BG, true);
+        t.setPadding(dp(c, 8), dp(c, 2), dp(c, 8), dp(c, 2));
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(ACCENT);
+        g.setCornerRadius(dp(c, 10));
+        t.setBackground(g);
+        t.setVisibility(View.GONE);
+        return t;
+    }
+
     static ProgressBar bar(Context c) {
         ProgressBar p = new ProgressBar(c, null, android.R.attr.progressBarStyleHorizontal);
         p.setMax(1000);
@@ -113,9 +136,18 @@ final class Ui {
         }
 
         void loading() {
+            loading("");
+        }
+
+        void loading(String why) {
             removeAllViews();
             ProgressBar p = new ProgressBar(getContext());
             addView(p, new LayoutParams(dp(getContext(), 56), dp(getContext(), 56)));
+            if (!why.isEmpty()) {
+                TextView t = text(getContext(), why, 16, DIM, false);
+                t.setPadding(0, dp(getContext(), 16), 0, 0);
+                addView(t, new LayoutParams(WRAP, WRAP));
+            }
             setVisibility(VISIBLE);
         }
 

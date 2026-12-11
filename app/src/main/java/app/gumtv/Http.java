@@ -123,6 +123,33 @@ final class Http {
         throw new IOException("Too many redirects");
     }
 
+    /** When a file was uploaded (epoch ms), or 0 when its server doesn't say. Fetches two bytes of it. */
+    static long uploaded(String address) throws IOException {
+        HttpURLConnection c = connect(new URL(address));
+        try {
+            c.setUseCaches(false);
+            c.setInstanceFollowRedirects(true);
+            c.setRequestProperty("Range", "bytes=0-1");
+            if (c.getResponseCode() >= 400) throw new HttpError(c.getResponseCode());
+            return c.getLastModified();
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    /** Whether a file can be fetched: the system's frame reader retries a missing one for many seconds. */
+    static boolean reachable(String address) throws IOException {
+        HttpURLConnection c = connect(new URL(address));
+        try {
+            c.setUseCaches(false);
+            c.setInstanceFollowRedirects(true);
+            c.setRequestProperty("Range", "bytes=0-1");
+            return c.getResponseCode() < 400;
+        } finally {
+            c.disconnect();
+        }
+    }
+
     private static byte[] read(InputStream in, int max) throws IOException {
         try (InputStream s = in) {
             ByteArrayOutputStream out = new ByteArrayOutputStream(16384);

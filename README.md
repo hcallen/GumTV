@@ -11,10 +11,13 @@ Watch the videos you've bought on [Gumroad](https://gumroad.com) on your TV. For
 ## Features
 
 - **Your whole library**: every purchase on your Gumroad account, with search and sorting by newest purchase or latest update.
+- **Videos only**: shows just the purchases with something to watch; one button brings back the rest.
 - **Easy sign-in**: scan the QR code and type your email and password on your phone or computer, including Gumroad's emailed or authenticator code. You can also sign in with the remote.
-- **Continue watching**: the home screen shows what you're in the middle of. Each purchase has a Continue button that knows the next video, and a Start over button.
+- **Continue watching**: the home screen shows what you're in the middle of. Pick a video you've started and GumTV asks whether to continue or start from the beginning. Each purchase also has a Continue button that knows the next video.
+- **Newest videos**: a row on the home screen with the latest videos from everything you own, by upload date. Videos a creator has just added, to a purchase or in an update, are marked New until you play them.
+- **A picture for every video**: when a creator hasn't added one, GumTV takes a still from the video.
 - **Remembers your place** in every video, on the TV and in your Gumroad account, so the website and the TV pick up from the same spot.
-- **Organised like the creator made it**: pages, folders, bundles and membership updates, with lengths, progress bars and ticks for finished videos.
+- **Organised like on Gumroad**: a purchase shows its pages and folders; open one to see its videos, and press Back to return to the folders. Bundles and membership updates are there too, with lengths, progress bars and ticks for finished videos.
 - **Made for the remote**: left and right skip 10 seconds (hold to go faster), and the next video starts by itself.
 - **Captions and playback speed**, with your speed remembered.
 - **Adaptive quality** that follows your connection.
