@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GumTV sign-in</title>
+<style>
+  body { margin: 0; background: #121212; color: #f4f4f4; font: 17px/1.45 system-ui, sans-serif; }
+  main { max-width: 420px; margin: 0 auto; padding: 32px 20px; }
+  h1 { color: #ff90e8; font-size: 26px; margin: 0 0 4px; }
+  p { color: #a8a8a8; margin: 0 0 22px; }
+  label { display: block; margin: 0 0 16px; font-weight: 600; }
+  input { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; padding: 14px; font: inherit; color: #f4f4f4; background: #1f1f1f; border: 2px solid #3a3a3a; border-radius: 10px; }
+  input:focus { outline: none; border-color: #ff90e8; }
+  button { width: 100%; padding: 15px; font: inherit; font-weight: 700; color: #000; background: #ff90e8; border: 0; border-radius: 10px; }
+  button:disabled { opacity: .5; }
+  button.plain { margin-top: 14px; background: none; color: #a8a8a8; font-weight: 400; text-decoration: underline; }
+  .check { display: flex; align-items: center; gap: 10px; font-weight: 400; }
+  .check input { width: 20px; height: 20px; margin: 0; }
+  #error { color: #ffb4a8; margin: 0 0 16px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>GumTV</h1>
+  <p id="intro">Connecting to your TV…</p>
+  <div id="error" role="alert" hidden></div>
+  <form id="login" hidden>
+    <label>Email<input id="email" type="email" autocomplete="username" autocapitalize="none" required></label>
+    <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+    <label class="check"><input id="show" type="checkbox">Show password</label>
+    <button>Sign in</button>
+  </form>
+  <form id="code" hidden>
+    <label>Code<input id="token" type="text" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" required></label>
+    <button>Continue</button>
+    <button type="button" class="plain" id="restart">Use a different account</button>
+  </form>
+</main>
+<script>
+const P = BigInt('0x{{P}}'), TV = BigInt('0x{{PUB}}');
+const $ = id => document.getElementById(id);
+
+/*crypto*/
+const K = [], H0 = [];
+(function () {
+  const frac = x => ((x - Math.floor(x)) * 4294967296) | 0;
+  for (let n = 2; K.length < 64; n++) {
+    let prime = true;
+    for (let d = 2; d * d <= n; d++) if (n % d === 0) prime = false;
+    if (!prime) continue;
+    if (H0.length < 8) H0.push(frac(Math.sqrt(n)));
+    K.push(frac(Math.cbrt(n)));
+  }
+})();
+function sha256(m) {
+  const len = m.length, size = ((len + 8) >> 6) + 1 << 6, b = new Uint8Array(size), h = H0.slice(), w = new Int32Array(64);
+  b.set(m); b[len] = 128;
+  new DataView(b.buffer).setUint32(size - 4, len * 8);
+  const v = new DataView(b.buffer), r = (x, n) => x >>> n | x << 32 - n;
+  for (let o = 0; o < size; o += 64) {
+    for (let i = 0; i < 64; i++) {
+      if (i < 16) { w[i] = v.getInt32(o + i * 4); continue; }
+      const x = w[i - 15], y = w[i - 2];
+      w[i] = w[i - 16] + (r(x, 7) ^ r(x, 18) ^ x >>> 3) + w[i - 7] + (r(y, 17) ^ r(y, 19) ^ y >>> 10);
+    }
+    let [a, c, d, e, f, g, p, q] = h;
+    for (let i = 0; i < 64; i++) {
+      const t = q + (r(f, 6) ^ r(f, 11) ^ r(f, 25)) + (f & g ^ ~f & p) + K[i] + w[i] | 0;
+      const u = (r(a, 2) ^ r(a, 13) ^ r(a, 22)) + (a & c ^ a & d ^ c & d) | 0;
+      q = p; p = g; g = f; f = e + t | 0; e = d; d = c; c = a; a = t + u | 0;
+    }
+    [a, c, d, e, f, g, p, q].forEach((x, i) => h[i] = h[i] + x | 0);
+  }
+  const out = new Uint8Array(32), ov = new DataView(out.buffer);
+  h.forEach((x, i) => ov.setInt32(i * 4, x));
+  return out;
+}
+const join = (a, b) => { const o = new Uint8Array(a.length + b.length); o.set(a); o.set(b, a.length); return o; };
+function hmac(key, m) {
+  const k = new Uint8Array(64);
+  k.set(key);
+  return sha256(join(k.map(x => x ^ 0x5c), sha256(join(k.map(x => x ^ 0x36), m))));
+}
+function modPow(b, e, m) {
+  let r = 1n;
+  for (b %= m; e > 0n; e >>= 1n) { if (e & 1n) r = r * b % m; b = b * b % m; }
+  return r;
+}
+const hex = a => Array.from(a, x => x.toString(16).padStart(2, '0')).join('');
+const unhex = s => Uint8Array.from(s.match(/../g), x => parseInt(x, 16));
+function seal(text, secret) {
+  const key = sha256(unhex(modPow(TV, secret, P).toString(16).padStart(512, '0')));
+  const data = new TextEncoder().encode(text);
+  for (let i = 0; i < data.length; i += 32) {
+    const pad = hmac(key, Uint8Array.of(1, i / 32 >> 8, i / 32 & 255));
+    for (let j = 0; j < 32 && i + j < data.length; j++) data[i + j] ^= pad[j];
+  }
+  return { pub: modPow(2n, secret, P).toString(16), data: hex(data), seal: hex(hmac(key, join(Uint8Array.of(2), data))) };
+}
+/*end*/
+
+let step = '', waiting = 0, finished = false;
+function show(s) {
+  if (s.step !== step) {
+    step = s.step;
+    $('login').hidden = step !== 'login';
+    $('code').hidden = step !== 'code';
+    if (step === 'code') { $('token').value = ''; $('token').focus(); }
+  }
+  const busy = s.busy || Date.now() < waiting;
+  document.querySelectorAll('button').forEach(b => b.disabled = busy);
+  $('intro').textContent = step === 'done' ? "You're signed in. Your library is opening on the TV."
+    : busy ? 'Signing in…' : step === 'login' ? 'Sign in with your Gumroad account. It opens on your TV.'
+    : step === 'code' ? (s.hint || 'Enter the code Gumroad asks for.') : 'Opening Gumroad on your TV…';
+  $('error').hidden = busy || !s.error;
+  $('error').textContent = s.error || '';
+  if (step === 'done') finished = true;
+}
+let misses = 0;
+async function poll() {
+  try {
+    show(await (await fetch('/state', { cache: 'no-store' })).json());
+    misses = 0;
+  } catch (e) {
+    if (!finished && ++misses > 3) {
+      $('intro').textContent = "Can't reach your TV. Open the sign-in screen in GumTV again, then reload this page.";
+      $('login').hidden = $('code').hidden = true;
+      step = '';
+    }
+  }
+  if (!finished) setTimeout(poll, 800);
+}
+async function send(what) {
+  const secret = BigInt('0x' + hex(crypto.getRandomValues(new Uint8Array(32))));
+  waiting = Date.now() + 2500;
+  show({ step, busy: true });
+  const r = await fetch('/send', { method: 'POST', body: JSON.stringify(seal(JSON.stringify(what), secret)) }).catch(() => null);
+  if (!r || !r.ok) location.reload(); // the TV's screen was reopened and has a new key
+}
+$('login').onsubmit = e => { e.preventDefault(); send({ email: $('email').value.trim(), password: $('password').value }); };
+$('code').onsubmit = e => { e.preventDefault(); send({ code: $('token').value.trim() }); };
+$('restart').onclick = () => send({ restart: true });
+$('show').onchange = e => $('password').type = e.target.checked ? 'text' : 'password';
+poll();
+</script>
+</body>
+</html>

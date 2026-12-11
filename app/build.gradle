@@ -1,0 +1,57 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace = 'app.gumtv'
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = 'app.gumtv'
+        minSdk = 24
+        targetSdk = 35
+        versionCode = 1
+        versionName = '0.0.1'
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    buildTypes {
+        debug {
+            // ./gradlew assembleDebug -PmockBase=http://<this computer>:8787 tests against tools/mock_server.py
+            applicationIdSuffix = '.debug'
+            buildConfigField 'String', 'BASE', '"' + (project.findProperty('mockBase') ?: 'https://gumroad.com') + '"'
+        }
+        release {
+            buildConfigField 'String', 'BASE', '"https://gumroad.com"'
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            signingConfig = signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+}
+
+dependencies {
+    def media3 = '1.6.1'
+    implementation "androidx.media3:media3-exoplayer:$media3"
+    implementation "androidx.media3:media3-exoplayer-hls:$media3"
+    implementation "androidx.media3:media3-ui:$media3"
+    implementation "io.nayuki:qrcodegen:1.8.0"
+    implementation "androidx.recyclerview:recyclerview:1.3.2"
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}
