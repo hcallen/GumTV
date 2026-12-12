@@ -12,10 +12,9 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 
-import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
@@ -23,6 +22,7 @@ import java.util.List;
 
 /** One purchase: its videos, in the folders and pages its creator put them in. */
 public class ProductActivity extends Activity {
+    private static final int COLUMNS = 3;
     private final ImageLoader images = new ImageLoader();
     private final Adapter adapter = new Adapter();
     private Content content = new Content();
@@ -32,7 +32,8 @@ public class ProductActivity extends Activity {
     private TextView where;
     private Video played;
     private RecyclerView list;
-    private LinearLayoutManager layout;
+    private GridLayoutManager layout;
+    private LinearLayout head;
     private TextView info, resume, again;
     private Ui.Status status;
     private String url, title, thumb;
@@ -49,54 +50,18 @@ public class ProductActivity extends Activity {
         url = getIntent().getStringExtra("url");
         title = getIntent().getStringExtra("title");
         thumb = getIntent().getStringExtra("thumb");
-
+        head = head();
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Ui.BG);
-        LinearLayout row = new LinearLayout(this);
-        int p = Ui.dp(this, 44);
-
-        LinearLayout left = new LinearLayout(this);
-        left.setOrientation(LinearLayout.VERTICAL);
-        left.setPadding(p, p, Ui.dp(this, 10), p);
-        ImageView cover = Ui.picture(this);
-        Ui.round(cover, Ui.dp(this, 10));
-        left.addView(cover, new LinearLayout.LayoutParams(Ui.MATCH, Ui.dp(this, 210)));
-        images.load(thumb, cover, Ui.dp(this, 260));
-        TextView t = Ui.line(this, 21, Ui.TEXT, true, 4);
-        t.setText(title);
-        t.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 6));
-        left.addView(t);
-        info = Ui.line(this, 14, Ui.DIM, false, 4);
-        left.addView(info);
-        resume = Ui.button(this, "", v -> playNext(false));
-        again = Ui.button(this, "Start over", v -> playNext(true));
-        for (TextView v : new TextView[]{resume, again}) {
-            v.setVisibility(View.GONE);
-            v.setOnKeyListener((x, key, e) -> {
-                if (key != KeyEvent.KEYCODE_DPAD_RIGHT) return false;
-                if (e.getAction() == KeyEvent.ACTION_DOWN) focus(Math.max(0, indexOf(next())));
-                return true;
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP);
-            lp.topMargin = Ui.dp(this, v == resume ? 18 : 8);
-            left.addView(v, lp);
-        }
-        row.addView(left, new LinearLayout.LayoutParams(Ui.dp(this, 310), Ui.MATCH));
-
-        FrameLayout right = new FrameLayout(this);
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        where = Ui.line(this, 20, Ui.ACCENT, true, 1);
-        where.setPadding(Ui.dp(this, 24), p, p, 0);
-        where.setVisibility(View.GONE);
-        col.addView(where);
         list = new RecyclerView(this);
-        layout = new LinearLayoutManager(this) {
-            /** Scrolling to a row brings the heading above it along. */
+        layout = new GridLayoutManager(this, COLUMNS) {
+            /** Going up to the first cards shows the top of the page; further down, a heading comes along with its cards. */
             @Override
             public boolean requestChildRectangleOnScreen(RecyclerView r, View child, Rect rect, boolean now, boolean focusedOnly) {
-                int at = getPosition(child);
-                if (at > 0 && at < rows.size() && rows.get(at - 1).type == Content.HEADER) rect.top = -Ui.dp(ProductActivity.this, 56);
+                int at = getPosition(child) - 1;
+                if (at < 0) rect.top = 0;
+                else if (at < firstLine()) rect.top = -child.getTop() + head.getTop();
+                else for (int i = at - 1; i >= Math.max(0, at - COLUMNS); i--)
+                    if (i < rows.size() && rows.get(i).type == Content.HEADER) rect.top = -Ui.dp(ProductActivity.this, 48);
                 return super.requestChildRectangleOnScreen(r, child, rect, now, focusedOnly);
             }
 
@@ -106,18 +71,81 @@ public class ProductActivity extends Activity {
                 extra[0] = extra[1] = getHeight() / 2;
             }
         };
+        layout.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
+            @Override
+            public int getSpanSize(int i) {
+                return adapter.getItemViewType(i) == Adapter.CARD ? 1 : COLUMNS;
+            }
+        });
         list.setLayoutManager(layout);
         list.setItemAnimator(null);
         list.setClipToPadding(false);
-        list.setPadding(Ui.dp(this, 14), Ui.dp(this, 14), p, Ui.dp(this, 34));
+        list.setClipChildren(false);
+        list.setPadding(Ui.dp(this, 42), Ui.dp(this, 28), Ui.dp(this, 42), Ui.dp(this, 34));
         list.setAdapter(adapter);
-        col.addView(list, new LinearLayout.LayoutParams(Ui.MATCH, 0, 1));
-        right.addView(col, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
-        status = new Ui.Status(this, right);
-        row.addView(right, new LinearLayout.LayoutParams(0, Ui.MATCH, 1));
-        root.addView(row);
+        root.addView(list, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        FrameLayout below = new FrameLayout(this);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH);
+        lp.topMargin = Ui.dp(this, 180);
+        root.addView(below, lp);
+        status = new Ui.Status(this, below);
         setContentView(root);
         load();
+    }
+
+    /** Cover, title and buttons, as the first item of the list. */
+    private LinearLayout head() {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 6), Ui.dp(this, 10));
+        ImageView cover = Ui.picture(this);
+        Ui.round(cover, Ui.dp(this, 12));
+        row.addView(cover, new LinearLayout.LayoutParams(Ui.dp(this, 124), Ui.dp(this, 124)));
+        images.load(thumb, cover, Ui.dp(this, 130));
+        LinearLayout text = new LinearLayout(this);
+        text.setOrientation(LinearLayout.VERTICAL);
+        text.setPadding(Ui.dp(this, 20), 0, 0, 0);
+        TextView t = Ui.line(this, 26, Ui.TEXT, true, 2);
+        t.setText(title);
+        text.addView(t);
+        info = Ui.line(this, 14, Ui.DIM, false, 2);
+        info.setPadding(0, Ui.dp(this, 2), 0, 0);
+        text.addView(info);
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setPadding(0, Ui.dp(this, 12), 0, 0);
+        resume = Ui.button(this, "", v -> playNext(false));
+        again = Ui.button(this, "⏮  Start over", v -> playNext(true));
+        for (TextView v : new TextView[]{resume, again}) {
+            v.setVisibility(View.GONE);
+            v.setOnKeyListener((x, key, e) -> {
+                if (key != KeyEvent.KEYCODE_DPAD_DOWN) return false;
+                if (e.getAction() == KeyEvent.ACTION_DOWN) focus(0);
+                return true;
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP);
+            lp.setMarginEnd(Ui.dp(this, 12));
+            buttons.addView(v, lp);
+        }
+        text.addView(buttons);
+        row.addView(text, new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
+        col.addView(row);
+        where = Ui.line(this, 20, Ui.TEXT, true, 1);
+        where.setPadding(Ui.dp(this, 6), Ui.dp(this, 8), 0, Ui.dp(this, 4));
+        where.setVisibility(View.GONE);
+        col.addView(where);
+        col.setLayoutParams(new RecyclerView.LayoutParams(Ui.MATCH, Ui.WRAP));
+        return col;
+    }
+
+    /** How many entries are above or in the first line of cards. */
+    private int firstLine() {
+        int i = 0;
+        while (i < rows.size() && rows.get(i).type == Content.HEADER) i++;
+        int end = i;
+        while (end < rows.size() && end < i + COLUMNS && rows.get(end).type != Content.HEADER) end++;
+        return end;
     }
 
     private void load() {
@@ -129,9 +157,6 @@ public class ProductActivity extends Activity {
             }
             content = c;
             List<Video> videos = c.videos();
-            StringBuilder s = new StringBuilder(c.seller);
-            if (!videos.isEmpty()) s.append(s.length() > 0 ? "\n" : "").append(summary(videos));
-            info.setText(s);
             if (c.entries.isEmpty()) {
                 status.message("No videos in this purchase", "", "Go back", (Runnable) this::finish);
                 return;
@@ -174,7 +199,7 @@ public class ProductActivity extends Activity {
         p.thumb = thumb;
         final Content c = content;
         App.run(this, () -> News.look(p, c), (found, err) -> {
-            if (err == null && found > 0) adapter.notifyItemRangeChanged(0, rows.size());
+            if (err == null && found > 0) adapter.notifyItemRangeChanged(1, rows.size());
         });
     }
 
@@ -215,18 +240,24 @@ public class ProductActivity extends Activity {
         again.setVisibility(midway ? View.VISIBLE : View.GONE);
         for (Video v : content.videos()) begun |= Store.watchedAt(v) > 0;
         resume.setText(midway ? "▶  Continue from " + Parse.clock(pos) : begun ? "▶  Continue" : "▶  Play");
+        int watched = 0;
+        for (Video v : content.videos()) if (finished(v)) watched++;
+        info.setText(Ui.join(content.seller, content.videos().isEmpty() ? "" : summary(content.videos()), watched > 0 ? watched + " watched" : ""));
         return next != null;
     }
 
     /** Lists the folder we're in, or the purchase's top level. */
     private void showList() {
+        int before = rows.size();
         rows = Content.listing(path.isEmpty() ? content.entries : path.get(path.size() - 1).inside);
         StringBuilder s = new StringBuilder();
         for (Content.Entry e : path) s.append(s.length() > 0 ? "  ›  " : "").append(e.title);
-        where.setText(s);
-        where.setVisibility(path.isEmpty() ? View.GONE : View.VISIBLE);
-        list.setPadding(list.getPaddingLeft(), Ui.dp(this, path.isEmpty() ? 40 : 14), list.getPaddingRight(), list.getPaddingBottom());
-        adapter.notifyDataSetChanged();
+        boolean folders = false;
+        for (Content.Entry e : rows) folders |= e.type == Content.FOLDER;
+        where.setText(path.isEmpty() ? folders ? "Folders" : "Videos" : s);
+        where.setVisibility(!rows.isEmpty() && rows.get(0).type == Content.HEADER && path.isEmpty() ? View.GONE : View.VISIBLE);
+        adapter.notifyItemRangeRemoved(1, before);
+        adapter.notifyItemRangeInserted(1, rows.size());
     }
 
     private void openFolder(Content.Entry folder) {
@@ -245,9 +276,11 @@ public class ProductActivity extends Activity {
     private void focus(int at) {
         while (at < rows.size() && rows.get(at).type == Content.HEADER) at++;
         if (at >= rows.size()) return;
-        final int i = at;
-        layout.scrollToPositionWithOffset(i, i <= 1 ? Ui.dp(this, 50) : Ui.dp(this, 160));
+        final int i = at + 1; // after the page's head
+        if (at < firstLine()) layout.scrollToPositionWithOffset(0, 0);
+        else layout.scrollToPositionWithOffset(i, Ui.dp(this, 130));
         list.post(() -> {
+            list.stopScroll(); // one towards whatever had the focus in between
             View v = layout.findViewByPosition(i);
             if (v != null) v.requestFocus();
         });
@@ -281,7 +314,7 @@ public class ProductActivity extends Activity {
         if (content.entries.isEmpty()) return;
         boolean button = resume.hasFocus() || again.hasFocus();
         showResume(); // progress may have moved on
-        adapter.notifyDataSetChanged();
+        adapter.notifyItemRangeChanged(1, rows.size());
         if (button) {
             resume.post(resume::requestFocus);
             return;
@@ -297,120 +330,75 @@ public class ProductActivity extends Activity {
     }
 
     private static final class Holder extends RecyclerView.ViewHolder {
-        FrameLayout pictureBox;
-        ImageView picture;
-        TextView title, sub, badge;
-        ImageView icon;
-        ProgressBar bar;
-
         Holder(View v) {
             super(v);
         }
     }
 
     private final class Adapter extends RecyclerView.Adapter<Holder> {
+        static final int HEAD = 0, HEADING = 1, CARD = 2;
+
         @Override
         public int getItemCount() {
-            return rows.size();
+            return rows.size() + 1;
         }
 
         @Override
         public int getItemViewType(int i) {
-            return rows.get(i).type == Content.HEADER ? 0 : 1;
+            return i == 0 ? HEAD : rows.get(i - 1).type == Content.HEADER ? HEADING : CARD;
         }
 
         @Override
         public Holder onCreateViewHolder(ViewGroup parent, int type) {
             ProductActivity a = ProductActivity.this;
-            if (type == 0) {
-                TextView t = Ui.text(a, "", 17, Ui.ACCENT, true);
-                t.setPadding(Ui.dp(a, 10), Ui.dp(a, 16), 0, Ui.dp(a, 6));
-                Holder h = new Holder(t);
-                h.title = t;
-                return h;
+            if (type == HEAD) {
+                if (head.getParent() != null) ((ViewGroup) head.getParent()).removeView(head);
+                return new Holder(head);
             }
-            LinearLayout row = new LinearLayout(a);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setFocusable(true);
-            row.setClickable(true);
-            row.setBackground(Ui.focusable(a, Ui.CARD));
-            int p = Ui.dp(a, 8);
-            row.setPadding(p, p, Ui.dp(a, 14), p);
-            row.setMinimumHeight(Ui.dp(a, 58));
-            Holder h = new Holder(row);
-            row.setOnKeyListener((x, key, e) -> {
-                if (key != KeyEvent.KEYCODE_DPAD_LEFT || resume.getVisibility() != View.VISIBLE) return false;
-                if (e.getAction() == KeyEvent.ACTION_DOWN) resume.requestFocus();
-                return true;
-            });
-            h.icon = new ImageView(a);
-            h.icon.setImageResource(R.drawable.ic_folder);
-            LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(Ui.dp(a, 28), Ui.dp(a, 28));
-            il.setMarginStart(Ui.dp(a, 8));
-            row.addView(h.icon, il);
-            h.pictureBox = new FrameLayout(a);
-            h.picture = Ui.videoPicture(a);
-            Ui.round(h.picture, Ui.dp(a, 5));
-            h.pictureBox.addView(h.picture, new FrameLayout.LayoutParams(Ui.dp(a, 96), Ui.dp(a, 54)));
-            row.addView(h.pictureBox, new LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP));
-            LinearLayout col = new LinearLayout(a);
-            col.setOrientation(LinearLayout.VERTICAL);
-            col.setPadding(Ui.dp(a, 10), 0, Ui.dp(a, 12), 0);
-            h.title = Ui.line(a, 16, Ui.TEXT, true, 2);
-            h.bar = Ui.bar(a);
-            col.addView(h.title);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.MATCH, Ui.dp(a, 8));
-            col.addView(h.bar, lp);
-            row.addView(col, new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
-            h.sub = Ui.line(a, 13, Ui.DIM, false, 1);
-            h.badge = Ui.badge(a);
-            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP);
-            bl.setMarginEnd(Ui.dp(a, 12));
-            row.addView(h.badge, bl);
-            row.addView(h.sub);
-            RecyclerView.LayoutParams r = new RecyclerView.LayoutParams(Ui.MATCH, Ui.WRAP);
-            r.setMargins(0, Ui.dp(a, 4), 0, Ui.dp(a, 4));
-            row.setLayoutParams(r);
-            return h;
+            View v = type == HEADING ? Ui.heading(a, "") : new Ui.Card(a, 9 / 16f);
+            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(Ui.MATCH, Ui.WRAP);
+            int m = type == HEADING ? 0 : Ui.dp(a, 6);
+            lp.setMargins(m, m, m, m);
+            v.setLayoutParams(lp);
+            return new Holder(v);
         }
 
         @Override
         public void onBindViewHolder(Holder h, int i) {
-            Content.Entry e = rows.get(i);
-            h.title.setText(e.title);
-            if (e.type == Content.HEADER) return;
-            h.badge.setVisibility(News.isNew(e) ? View.VISIBLE : View.GONE);
-            boolean folder = e.type == Content.FOLDER;
-            h.icon.setVisibility(folder ? View.VISIBLE : View.GONE);
-            if (folder) {
+            if (i == 0) return;
+            Content.Entry e = rows.get(i - 1);
+            if (e.type == Content.HEADER) {
+                ((TextView) h.itemView).setText(e.title);
+                return;
+            }
+            ProductActivity a = ProductActivity.this;
+            Ui.Card card = (Ui.Card) h.itemView;
+            card.folder(e.type == Content.FOLDER).fresh(News.isNew(e)).corner("").progress(0, 0);
+            String picture = thumb;
+            if (e.type == Content.FOLDER) {
                 List<Video> videos = Content.videos(e.inside);
-                boolean all = true;
-                for (Video v : videos) all &= finished(v);
-                h.pictureBox.setVisibility(View.GONE);
-                h.bar.setVisibility(View.GONE);
-                h.sub.setText((all ? "✓ " : "") + summary(videos));
-                h.itemView.setOnClickListener(v -> openFolder(e));
-                return;
+                int watched = 0;
+                for (Video v : videos) if (finished(v)) watched++;
+                card.texts(e.title, Ui.join(summary(videos), watched == videos.size() ? "✓ Watched" : watched > 0 ? watched + " watched" : ""));
+                picture = Stills.of(content.token, videos.get(0));
+                card.setOnClickListener(v -> openFolder(e));
+            } else if (e.type == Content.LINK) {
+                card.texts(e.title, Ui.when(a, e.time));
+                card.setOnClickListener(v -> open(a, "", e.url, e.title, thumb, ""));
+            } else {
+                Video v = e.video;
+                long pos = Store.position(v);
+                boolean done = finished(v);
+                card.corner(v.durationSec > 0 ? Parse.clock(v.durationSec) : "").progress(pos, v.durationSec)
+                        .texts(v.title, Ui.join(done ? "✓ Watched" : pos > 0 && v.durationSec > 0 ? Parse.clock(v.durationSec - pos) + " left" : "",
+                                Ui.when(a, News.uploaded(v.id))));
+                picture = Stills.of(content.token, v);
+                card.setOnClickListener(x -> {
+                    played = v;
+                    PlayerActivity.ask(a, content.token, v.id, content.title, v.thumb.isEmpty() ? thumb : v.thumb, v.title, Store.position(v), v.durationSec);
+                });
             }
-            boolean video = e.type == Content.VIDEO;
-            h.pictureBox.setVisibility(video ? View.VISIBLE : View.GONE);
-            if (!video) {
-                h.bar.setVisibility(View.GONE);
-                h.sub.setText("Open");
-                h.itemView.setOnClickListener(v -> open(ProductActivity.this, "", e.url, e.title, thumb, ""));
-                return;
-            }
-            Video v = e.video;
-            images.load(Stills.of(content.token, v), h.picture, Ui.dp(ProductActivity.this, 110));
-            long pos = Store.position(v);
-            boolean finished = Parse.finished(pos, v.durationSec);
-            Ui.progress(h.bar, finished ? 0 : pos, v.durationSec);
-            String length = v.durationSec > 0 ? Parse.clock(v.durationSec) : "";
-            h.sub.setText(finished ? "✓ " + length : length);
-            h.itemView.setOnClickListener(x -> {
-                played = v;
-                PlayerActivity.ask(ProductActivity.this, content.token, v.id, content.title, v.thumb.isEmpty() ? thumb : v.thumb, v.title, Store.position(v), v.durationSec);
-            });
+            images.load(picture, card.picture, Ui.dp(a, 280));
         }
     }
 }

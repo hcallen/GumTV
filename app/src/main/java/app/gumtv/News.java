@@ -45,6 +45,7 @@ final class News {
         boolean isNew;
         /** When it was uploaded, or 0; and what it's sorted by. */
         long date, time;
+        long length;
     }
 
     /** What's been seen in each purchase: {at, known: [video ids and update paths]}. */
@@ -124,7 +125,7 @@ final class News {
     private static String describe(Parse.Product p, String link, String url, String token, Video v, long time) {
         try {
             return new JSONObject().put("purchase", p.id).put("link", link).put("url", url).put("product", p.title)
-                    .put("thumb", Stills.of(token, v)).put("title", v.title).put("time", time).toString();
+                    .put("thumb", Stills.of(token, v)).put("title", v.title).put("time", time).put("length", v.durationSec).toString();
         } catch (JSONException e) {
             return "{}";
         }
@@ -167,6 +168,8 @@ final class News {
         int done = 0;
         try {
             for (Video v : c.videos()) {
+                if (newest().contains(v.id) && !json(newest(), v.id).has("length")) // kept by an older version
+                    newest().edit().putString(v.id, describe(p, link, url, c.token, v, dates().getLong(v.id, 0))).apply();
                 if (dates().contains(v.id) || asked.size() >= most) continue;
                 String file = Gumroad.file(c.token, v.id);
                 asked.put(v, pool.submit(() -> file.isEmpty() ? 0L : Http.uploaded(file)));
@@ -298,6 +301,11 @@ final class News {
         return System.currentTimeMillis() - o.optLong("time") < KEEP && Store.get(id) == null;
     }
 
+    /** When a video was uploaded, or 0 when that isn't known. */
+    static long uploaded(String videoId) {
+        return dates().getLong(videoId, 0);
+    }
+
     /** New until it's been played, or for a month. */
     static boolean isNew(Video v) {
         return fresh().contains(v.id) && current(v.id, json(fresh(), v.id)) && Store.watchedAt(v) == 0;
@@ -352,6 +360,7 @@ final class News {
         i.product = o.optString("product");
         i.thumb = o.optString("thumb");
         i.title = o.optString("title");
+        i.length = o.optLong("length");
         return i;
     }
 

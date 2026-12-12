@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """A stand-in for gumroad.com with made-up purchases, to test GumTV without an account.
 
-    tools/mock_server.py [port]       needs ffmpeg the first time, to make two short test videos
+    tools/mock_server.py [port]       needs ffmpeg the first time, to make test videos and covers
     ./gradlew assembleDebug -PmockBase=http://<this computer's address>:8787
 """
 import html, json, os, re, subprocess, sys, tempfile
+from urllib.parse import unquote_plus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8787
@@ -29,6 +30,17 @@ def make_media():
                         "-hls_list_size", "0", "-hls_segment_filename", MEDIA + "/quiet%03d.ts", MEDIA + "/quiet.m3u8"], check=True)
 
 
+    # Pictures to look at: a cover for each course, and a different clip behind each video's still.
+    for n in range(1, 34):
+        if not os.path.exists(f"{MEDIA}/cover{n}.jpg"):
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"gradients=s=400x400:n=3:seed={n * 7}:type={['linear', 'radial', 'circular', 'spiral'][n % 4]}",
+                            "-frames:v", "1", f"{MEDIA}/cover{n}.jpg"], check=True)
+    for n, i in enumerate(["a", "b", "c", "d", "e", "f", "g", "h", "n1", "n2", "n3"]):
+        if not os.path.exists(f"{MEDIA}/clip_{i}.mp4"):
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"gradients=s=640x360:r=5:n=4:seed={n * 13 + 5}:speed=0.01:type={['spiral', 'linear', 'radial'][n % 3]}",
+                            "-t", "120", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-g", "10", f"{MEDIA}/clip_{i}.mp4"], check=True)
+
+
 def file(i, name):
     return {"type": "file", "id": i, "file_name": name, "stream_url": f"/s/tok/{i}", "duration": 120, "content_length": 120,
             "thumbnail_url": None, "latest_media_location": positions.get(i)}
@@ -42,10 +54,10 @@ FILES = [("a", "Welcome"), ("b", "Setting up your workspace"), ("c", "The first 
 def props_for(path, query):
     if path == "/library":
         page = int((re.search(r"page=(\d+)", query) or [0, 1])[1])
-        q = (re.search(r"query=([^&]*)", query) or [0, ""])[1].lower()
+        q = unquote_plus((re.search(r"query=([^&]*)", query) or [0, ""])[1]).lower()
         names = [f"Course number {n}" for n in range(1, 34)]
         names = [n for n in names if q in n.lower()]
-        return "Library/Index", {"results": [{"product": {"name": n, "creator": {"name": "Ada Example"}, "thumbnail_url": None, "native_type": "membership" if n.endswith(" 32") else "course"},
+        return "Library/Index", {"results": [{"product": {"name": n, "creator": {"name": "Ada Example"}, "thumbnail_url": f"http://HOST/cover{n.split()[-1]}.jpg", "native_type": "membership" if n.endswith(" 32") else "course"},
                                               "purchase": {"id": n, "download_url": "http://x/d/" + ("gone" if n.endswith("r 2") else "tok1" if n.endswith(" 1") else "tok32" if n.endswith(" 32") else "pdf" if int(n.split()[-1]) % 3 == 0 or int(n.split()[-1]) > 14 and int(n.split()[-1]) < 31 else "tok"), "variants": None}}
                                              for n in names[(page - 1) * 15:page * 15]],
                                  "pagination": {"page": page, "pages": max(1, -(-len(names) // 15))}}
@@ -117,7 +129,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, "text/plain", b"added")
         found = props_for(path, query)
         if found:
-            data = html.escape(json.dumps({"component": found[0], "props": found[1]}))
+            data = html.escape(json.dumps({"component": found[0], "props": found[1]}).replace("//HOST/", "//" + self.headers.get("Host", "") + "/"))
             page = f'<meta name="csrf-token" content="mock-token"><div id="app" data-page="{data}"></div>'
             return self.send(200, "text/html", page.encode(), [("Set-Cookie", "mock_session=1; path=/")])
         if path.endswith("index.m3u8"):
@@ -131,7 +143,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/media/real/v.mp4":
             day = 1 + "abcdefgh".find(query[-1])  # uploaded on the 1st to 8th of November; later additions on December 10
             when = f"Sun, {day:02d} Nov 2026 12:00:00 GMT" if query[-2:-1] == "=" else "Thu, 10 Dec 2026 12:00:00 GMT"
-            return self.media("v.mp4", "video/mp4", [("Last-Modified", when)])
+            return self.media(f"clip_{query.split('of=')[-1]}.mp4", "video/mp4", [("Last-Modified", when)])
+        if re.fullmatch(r"/cover\d+\.jpg", path):
+            return self.media(path[1:], "image/jpeg")
         if re.fullmatch(r"/media/\w+\.ts", path):
             return self.media(path[7:], "video/mp2t")
         self.send(404, "text/plain", b"not found")

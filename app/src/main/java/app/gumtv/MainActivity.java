@@ -1,22 +1,15 @@
 package app.gumtv;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Rect;
 import android.os.Bundle;
-import android.text.InputType;
-import android.text.format.DateUtils;
-import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.inputmethod.EditorInfo;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.recyclerview.widget.GridLayoutManager;
@@ -27,7 +20,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** The library: what you were watching, then everything you bought. */
+/** The library: what you were watching, the newest videos, then everything you bought. */
 public class MainActivity extends Activity {
     private static final int LOGIN = 1, COLUMNS = 5;
     private final ImageLoader images = new ImageLoader();
@@ -41,8 +34,12 @@ public class MainActivity extends Activity {
     private final Adapter adapter = new Adapter();
     private RecyclerView grid;
     private Ui.Status status;
-    private TextView searchButton, sortButton, videosButton;
-    private LinearLayout bar;
+    private SideBar side;
+    private TextView searchLabel, videosLabel;
+    /** Where focus was before the menu opened. */
+    private View lastContent;
+    /** Back has just closed the menu: the next one leaves the app. */
+    private boolean backExits;
     private String query = "";
     private int page, pages = 1;
     private int request;
@@ -52,39 +49,6 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Ui.BG);
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        int side = Ui.dp(this, 44);
-
-        bar = new LinearLayout(this);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(side, Ui.dp(this, 22), side, Ui.dp(this, 10));
-        bar.addView(Ui.text(this, "GumTV", 26, Ui.ACCENT, true), new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
-        searchButton = barButton("Search", v -> search());
-        sortButton = barButton("", v -> {
-            Store.prefs().edit().putString("sort", sort().equals("purchase_date") ? "recently_updated" : "purchase_date").apply();
-            reload();
-        });
-        videosButton = barButton("", v -> {
-            Store.prefs().edit().putBoolean("videos_only", !videosOnly()).apply();
-            reload();
-        });
-        barButton("Refresh", v -> {
-            Store.recheckVideos();
-            checkNow = true;
-            reload();
-        });
-        barButton("Sign out", v -> new AlertDialog.Builder(this)
-                .setMessage("Sign out of Gumroad on this TV?")
-                .setPositiveButton("Sign out", (d, w) -> {
-                    Store.signOut();
-                    signedOut();
-                })
-                .setNegativeButton("Cancel", null).show());
-        ends(bar, 1);
-        col.addView(bar);
-
         grid = new RecyclerView(this);
         GridLayoutManager lm = new GridLayoutManager(this, COLUMNS) {
             /** Scrolling to a card brings the heading above it along. */
@@ -92,7 +56,7 @@ public class MainActivity extends Activity {
             public boolean requestChildRectangleOnScreen(RecyclerView r, View child, Rect rect, boolean now, boolean focusedOnly) {
                 int at = getPosition(child);
                 if (at >= 0 && at < top.size()) rect.top = 0;
-                else if (!top.isEmpty() && at < top.size() + COLUMNS) rect.top = -Ui.dp(MainActivity.this, 52);
+                else if (at < adapter.offset() + COLUMNS) rect.top = -Ui.dp(MainActivity.this, 52);
                 return super.requestChildRectangleOnScreen(r, child, rect, now, focusedOnly);
             }
 
@@ -111,7 +75,8 @@ public class MainActivity extends Activity {
         grid.setLayoutManager(lm);
         grid.setItemAnimator(null);
         grid.setClipToPadding(false);
-        grid.setPadding(side - Ui.dp(this, 8), 0, side - Ui.dp(this, 8), Ui.dp(this, 30));
+        grid.setClipChildren(false);
+        grid.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 30));
         grid.setAdapter(adapter);
         grid.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
@@ -119,29 +84,65 @@ public class MainActivity extends Activity {
                 more();
             }
         });
-        col.addView(grid, new LinearLayout.LayoutParams(Ui.MATCH, 0, 1));
-        root.addView(col, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
+        root.addView(grid, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
         status = new Ui.Status(this, root);
-        setContentView(root);
+
+        side = new SideBar(this);
+        side.item(R.drawable.ic_home, "Home", () -> {
+            if (!query.isEmpty()) {
+                query = "";
+                reload();
+            } else if (!products.isEmpty()) {
+                toTop();
+            }
+        });
+        searchLabel = side.item(R.drawable.ic_search, "Search", this::search);
+        side.item(R.drawable.ic_sort, "Sort", this::sortSheet);
+        videosLabel = side.item(R.drawable.ic_film, "", () -> {
+            Store.prefs().edit().putBoolean("videos_only", !videosOnly()).apply();
+            reload();
+        });
+        side.item(R.drawable.ic_refresh, "Refresh", () -> {
+            Store.recheckVideos();
+            checkNow = true;
+            reload();
+        });
+        side.item(R.drawable.ic_signout, "Sign out", () -> new Sheet(this, "Sign out of Gumroad?")
+                .row("Stay signed in", "", () -> {})
+                .row("Sign out", "On this TV", () -> {
+                    Store.signOut();
+                    query = "";
+                    signedOut();
+                }).show());
+        FrameLayout all = side.wrap(root);
+        setContentView(all);
+        all.getViewTreeObserver().addOnGlobalFocusChangeListener((was, now) -> {
+            side.focusChanged(now);
+            if (now != null && !side.isOpen()) lastContent = now;
+        });
         reload();
     }
 
-    private TextView barButton(String label, View.OnClickListener click) {
-        TextView t = Ui.button(this, label, click);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP);
-        lp.leftMargin = Ui.dp(this, 10);
-        bar.addView(t, lp);
-        return t;
+    private void toTop() {
+        grid.scrollToPosition(0);
+        grid.post(() -> {
+            grid.stopScroll();
+            View first = grid.getLayoutManager().findViewByPosition(top.isEmpty() ? 1 : 0);
+            if (first != null) first.requestFocus();
+        });
     }
 
-    /** Left on the first and right on the last stay put, instead of jumping to another row. */
-    private static void ends(LinearLayout row, int first) {
-        View a = row.getChildAt(first), z = row.getChildAt(row.getChildCount() - 1);
-        if (a == null || z == null) return;
-        a.setId(View.generateViewId());
-        a.setNextFocusLeftId(a.getId());
-        if (z != a) z.setId(View.generateViewId());
-        z.setNextFocusRightId(z.getId());
+    private void sortSheet() {
+        boolean newest = sort().equals("purchase_date");
+        new Sheet(this, "Sort your library")
+                .row("Newest purchases", newest ? "✓ Now" : "", () -> sortBy("purchase_date"))
+                .row("Recently updated", newest ? "" : "✓ Now", () -> sortBy("recently_updated")).show();
+    }
+
+    private void sortBy(String order) {
+        if (order.equals(sort())) return;
+        Store.prefs().edit().putString("sort", order).apply();
+        reload();
     }
 
     private static String sort() {
@@ -151,6 +152,71 @@ public class MainActivity extends Activity {
     private static boolean videosOnly() {
         return Store.prefs().getBoolean("videos_only", true);
     }
+
+    // ---------------- remote ----------------
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (e.getAction() == KeyEvent.ACTION_DOWN) {
+            if (e.getKeyCode() != KeyEvent.KEYCODE_BACK) backExits = false;
+            if (e.getKeyCode() == KeyEvent.KEYCODE_MENU && !side.isOpen()) {
+                side.focus();
+                return true;
+            }
+            if (side.isOpen() ? menuKey(e.getKeyCode()) : sideways(e)) return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    private boolean menuKey(int key) {
+        switch (key) {
+            case KeyEvent.KEYCODE_DPAD_UP: side.move(-1); return true;
+            case KeyEvent.KEYCODE_DPAD_DOWN: side.move(1); return true;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: toContent(); return true;
+            case KeyEvent.KEYCODE_DPAD_LEFT: return true;
+            default: return false;
+        }
+    }
+
+    /** Left and Right stay within a row; Left at its start opens the menu. */
+    private boolean sideways(KeyEvent e) {
+        boolean left = e.getKeyCode() == KeyEvent.KEYCODE_DPAD_LEFT;
+        if (!left && e.getKeyCode() != KeyEvent.KEYCODE_DPAD_RIGHT) return false;
+        View f = getCurrentFocus(), next = null;
+        if (f != null && f.getParent() instanceof LinearLayout && f.getParent().getParent() instanceof HorizontalScrollView) {
+            LinearLayout row = (LinearLayout) f.getParent();
+            next = row.getChildAt(row.indexOfChild(f) + (left ? -1 : 1));
+        } else if (f != null && f.getParent() == grid) {
+            int at = grid.getChildAdapterPosition(f), column = (at - adapter.offset()) % COLUMNS;
+            if (left ? column > 0 : column < COLUMNS - 1) next = grid.getLayoutManager().findViewByPosition(at + (left ? -1 : 1));
+        } else if (f != null && f.focusSearch(left ? View.FOCUS_LEFT : View.FOCUS_RIGHT) != null) {
+            return false;
+        }
+        if (next != null) next.requestFocus();
+        else if (left && e.getRepeatCount() == 0) side.focus();
+        return true;
+    }
+
+    private boolean toContent() {
+        if (lastContent != null && lastContent.isShown() && lastContent.requestFocus()) return true;
+        return (status.getVisibility() == View.VISIBLE ? status : grid).requestFocus();
+    }
+
+    /** Back opens the menu; Back again closes it, and once more leaves. */
+    @Override
+    public void onBackPressed() {
+        if (side.isOpen()) {
+            backExits = true;
+            if (!toContent()) super.onBackPressed();
+        } else if (!query.isEmpty()) {
+            query = "";
+            reload();
+        } else if (backExits || !side.focus()) {
+            super.onBackPressed();
+        }
+    }
+
+    // ---------------- library ----------------
 
     @Override
     protected void onResume() {
@@ -184,7 +250,7 @@ public class MainActivity extends Activity {
             }
             if (now) at++;
         }
-        adapter.notifyItemRangeChanged(top.size(), products.size(), Adapter.NEWS);
+        adapter.notifyItemRangeChanged(adapter.offset(), products.size(), Adapter.NEWS);
     }
 
     /** Checks in the background for videos added to purchases, every few hours or after Refresh. */
@@ -211,7 +277,7 @@ public class MainActivity extends Activity {
     private void signedOut() {
         request++;
         clear();
-        bar.setVisibility(View.INVISIBLE);
+        side.show(false);
         status.message("Watch what you've bought on Gumroad", "Sign in with your own Gumroad account to see your library.",
                 "Sign in", (Runnable) this::signIn);
     }
@@ -229,9 +295,8 @@ public class MainActivity extends Activity {
 
     private void reload() {
         clear();
-        searchButton.setText(query.isEmpty() ? "Search" : "Search: " + query);
-        sortButton.setText(sort().equals("purchase_date") ? "Newest purchases" : "Recently updated");
-        videosButton.setText(videosOnly() ? "Videos only" : "All purchases");
+        searchLabel.setText(query.isEmpty() ? "Search" : "Search: " + query);
+        videosLabel.setText(videosOnly() ? "Videos only: on" : "Videos only: off");
         status.loading(videosOnly() ? "Finding your videos. The first time takes a little longer." : "");
         load();
     }
@@ -258,7 +323,7 @@ public class MainActivity extends Activity {
                 signedOut();
                 return;
             }
-            bar.setVisibility(View.VISIBLE);
+            side.show(true);
             if (err != null) {
                 if (products.isEmpty()) status.message("Can't load your library", App.explain(err), "Try again", (Runnable) this::reload);
                 else pages = page; // keep what's there; Refresh tries again
@@ -280,10 +345,7 @@ public class MainActivity extends Activity {
                 if (q.isEmpty() && !news.isEmpty()) top.add(Adapter.NEWS);
                 adapter.notifyDataSetChanged();
                 status.hide();
-                grid.post(() -> {
-                    grid.scrollToPosition(0);
-                    grid.requestFocus();
-                });
+                grid.post(this::toTop);
                 if (q.isEmpty()) lookForNew();
             } else {
                 adapter.notifyItemRangeInserted(from, lib.products.size());
@@ -304,33 +366,13 @@ public class MainActivity extends Activity {
     }
 
     private void search() {
-        EditText e = new EditText(this);
-        e.setSingleLine(true);
-        e.setInputType(InputType.TYPE_CLASS_TEXT);
-        e.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        e.setHint("Product or creator");
-        e.setText(query);
-        e.setSelection(e.length());
-        FrameLayout f = new FrameLayout(this);
-        int p = Ui.dp(this, 20);
-        f.setPadding(p, p / 2, p, 0);
-        f.addView(e);
-        AlertDialog d = new AlertDialog.Builder(this).setTitle("Search your library").setView(f)
-                .setPositiveButton("Search", (x, w) -> find(e))
-                .setNeutralButton("Show everything", (x, w) -> {
-                    e.setText("");
-                    find(e);
-                }).create();
-        e.setOnEditorActionListener((v, action, key) -> {
-            d.dismiss();
-            find(e);
-            return true;
-        });
-        d.show();
+        Sheet sheet = new Sheet(this, "Search your library").search("Product or creator", query, this::find);
+        if (!query.isEmpty()) sheet.row("Show everything", "", () -> find(""));
+        sheet.show();
     }
 
-    private void find(EditText e) {
-        query = e.getText().toString().trim();
+    private void find(String what) {
+        query = what;
         reload();
     }
 
@@ -341,8 +383,8 @@ public class MainActivity extends Activity {
     }
 
     private static final class Holder extends RecyclerView.ViewHolder {
-        ImageView picture;
-        TextView title, sub, badge, library;
+        Ui.Card card;
+        TextView text, about;
         LinearLayout row;
 
         Holder(View v) {
@@ -351,154 +393,112 @@ public class MainActivity extends Activity {
     }
 
     private final class Adapter extends RecyclerView.Adapter<Holder> {
-        static final int WATCHING = 0, PRODUCT = 1, NEWS = 2;
+        static final int WATCHING = 0, PRODUCT = 1, NEWS = 2, HEADING = 3;
 
-        private int offset() {
-            return top.size();
+        /** Where the library's products start: after the rows, and the library's own heading. */
+        int offset() {
+            return top.size() + 1;
         }
 
         @Override
         public int getItemCount() {
-            return products.size() + offset();
+            return products.isEmpty() ? 0 : products.size() + offset();
         }
 
         @Override
         public int getItemViewType(int i) {
-            return i < offset() ? top.get(i) : PRODUCT;
+            return i < top.size() ? top.get(i) : i == top.size() ? HEADING : PRODUCT;
         }
 
         @Override
         public Holder onCreateViewHolder(ViewGroup parent, int type) {
             MainActivity a = MainActivity.this;
-            int m = Ui.dp(a, 8);
-            LinearLayout card = new LinearLayout(a);
-            card.setOrientation(LinearLayout.VERTICAL);
-            Holder h = new Holder(card);
-            if (type != PRODUCT) {
-                card.addView(heading(type == WATCHING ? "Continue watching" : "Newest videos"));
-                HorizontalScrollView scroll = new HorizontalScrollView(a);
-                scroll.setHorizontalScrollBarEnabled(false);
-                scroll.setFocusable(false);
-                h.row = new LinearLayout(a);
-                scroll.addView(h.row);
-                card.addView(scroll);
-                h.library = heading("Library");
-                card.addView(h.library);
-                card.setLayoutParams(new RecyclerView.LayoutParams(Ui.MATCH, Ui.WRAP));
+            Holder h;
+            if (type == PRODUCT) {
+                Ui.Card card = new Ui.Card(a, 1);
+                h = new Holder(card);
+                h.card = card;
+                int m = Ui.dp(a, 6);
+                RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(Ui.MATCH, Ui.WRAP);
+                lp.setMargins(m, m, m, m);
+                card.setLayoutParams(lp);
                 return h;
             }
-            card.setFocusable(true);
-            card.setClickable(true);
-            card.setBackground(Ui.focusable(a, Ui.CARD));
-            int pad = Ui.dp(a, 6);
-            card.setPadding(pad, pad, pad, pad);
-            h.picture = Ui.picture(a);
-            Ui.round(h.picture, Ui.dp(a, 6));
-            FrameLayout box = new FrameLayout(a);
-            box.addView(h.picture, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
-            h.badge = Ui.badge(a);
-            FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.TOP | Gravity.END);
-            bl.setMargins(0, pad, pad, 0);
-            box.addView(h.badge, bl);
-            card.addView(box, new LinearLayout.LayoutParams(Ui.MATCH, Ui.dp(a, 140)));
-            h.title = Ui.line(a, 14, Ui.TEXT, true, 2);
-            h.title.setMinLines(2);
-            h.title.setPadding(Ui.dp(a, 4), Ui.dp(a, 6), Ui.dp(a, 4), 0);
-            card.addView(h.title);
-            h.sub = Ui.line(a, 12, Ui.DIM, false, 1);
-            h.sub.setPadding(Ui.dp(a, 4), Ui.dp(a, 2), Ui.dp(a, 4), Ui.dp(a, 4));
-            card.addView(h.sub);
-            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(Ui.MATCH, Ui.WRAP);
-            lp.setMargins(m, m, m, m);
-            card.setLayoutParams(lp);
+            LinearLayout col = new LinearLayout(a);
+            h = new Holder(col);
+            col.setLayoutParams(new RecyclerView.LayoutParams(Ui.MATCH, Ui.WRAP));
+            if (type == HEADING) {
+                h.text = Ui.heading(a, "");
+                col.addView(h.text);
+                h.about = Ui.text(a, "", 12, Ui.DIM, false);
+                h.about.setPadding(Ui.dp(a, 12), 0, 0, 0);
+                col.addView(h.about);
+                return h;
+            }
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setClipChildren(false);
+            h.row = Ui.row(a, col, type == WATCHING ? "Continue watching" : "Newest videos");
             return h;
-        }
-
-        private TextView heading(String s) {
-            TextView t = Ui.text(MainActivity.this, s, 18, Ui.TEXT, true);
-            t.setPadding(Ui.dp(MainActivity.this, 8), Ui.dp(MainActivity.this, 10), 0, Ui.dp(MainActivity.this, 6));
-            return t;
         }
 
         /** A change that's only about the New label leaves the rest of the card alone. */
         @Override
         public void onBindViewHolder(Holder h, int i, List<Object> changes) {
-            if (changes.isEmpty() || h.badge == null) onBindViewHolder(h, i);
-            else h.badge.setVisibility(withNews.contains(products.get(i - offset()).id) ? View.VISIBLE : View.GONE);
+            if (changes.isEmpty() || h.card == null) onBindViewHolder(h, i);
+            else h.card.fresh(withNews.contains(products.get(i - offset()).id));
         }
 
         @Override
         public void onBindViewHolder(Holder h, int i) {
+            if (h.text != null) {
+                h.text.setText(query.isEmpty() ? "Library" : "Results for “" + query + "”");
+                h.about.setText(sort().equals("purchase_date") ? "Newest purchases first" : "Recently updated first");
+                return;
+            }
             if (h.row != null) {
                 int focused = h.row.indexOfChild(h.row.getFocusedChild());
                 h.row.removeAllViews();
-                if (top.get(i) == WATCHING) for (Store.Watched w : watching) h.row.addView(watchingCard(w));
-                else for (News.Item n : news) h.row.addView(newsCard(n));
-                ends(h.row, 0);
-                h.library.setVisibility(i == offset() - 1 ? View.VISIBLE : View.GONE);
+                if (top.get(i) == WATCHING) for (Store.Watched w : watching) add(h.row, watchingCard(w));
+                else for (News.Item n : news) add(h.row, newsCard(n));
                 if (focused >= 0) h.row.getChildAt(Math.min(focused, h.row.getChildCount() - 1)).requestFocus();
                 return;
             }
             Parse.Product p = products.get(i - offset());
-            h.title.setText(p.title);
-            h.badge.setVisibility(withNews.contains(p.id) ? View.VISIBLE : View.GONE);
-            h.sub.setText(p.variants.isEmpty() ? p.creator : p.creator.isEmpty() ? p.variants : p.creator + " · " + p.variants);
-            images.load(p.thumb, h.picture, Ui.dp(MainActivity.this, 170));
-            h.itemView.setOnClickListener(v -> ProductActivity.open(MainActivity.this, p.id, p.url, p.title, p.thumb, ""));
+            h.card.texts(p.title, Ui.join(p.creator, p.variants)).fresh(withNews.contains(p.id)).progress(0, 0);
+            images.load(p.thumb, h.card.picture, Ui.dp(MainActivity.this, 170));
+            h.card.setOnClickListener(v -> ProductActivity.open(MainActivity.this, p.id, p.url, p.title, p.thumb, ""));
         }
 
-        private View watchingCard(Store.Watched w) {
-            return card(w.title, w.product, Stills.orElse(w.fileId, w.thumb), w.pos, w.duration, false,
-                    v -> PlayerActivity.ask(MainActivity.this, w.token, w.fileId, w.product, w.thumb, w.title, w.pos, w.duration));
+        private void add(LinearLayout row, View card) {
+            int m = Ui.dp(MainActivity.this, 6);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(MainActivity.this, 216), Ui.MATCH);
+            lp.setMargins(m, m, m, m);
+            row.addView(card, lp);
+        }
+
+        private Ui.Card watchingCard(Store.Watched w) {
+            Ui.Card card = new Ui.Card(MainActivity.this, 9 / 16f)
+                    .texts(w.title, Ui.join(w.duration > w.pos ? Parse.clock(w.duration - w.pos) + " left" : "", w.product))
+                    .progress(w.pos, w.duration);
+            images.load(Stills.orElse(w, w.thumb), card.picture, Ui.dp(MainActivity.this, 210));
+            card.setOnClickListener(v -> PlayerActivity.ask(MainActivity.this, w.token, w.fileId, w.product, w.thumb, w.title, w.pos, w.duration));
+            return card;
         }
 
         /** Opens the purchase at this video. */
-        private View newsCard(News.Item n) {
+        private Ui.Card newsCard(News.Item n) {
             Store.Watched w = Store.get(n.video);
-            String day = n.date == 0 ? "" : DateUtils.formatDateTime(MainActivity.this, n.date, DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_ABBREV_MONTH) + " · ";
-            return card(n.title, day + n.product, n.thumb, w == null ? 0 : w.pos, w == null ? 0 : w.duration, n.isNew,
-                    v -> ProductActivity.open(MainActivity.this, "", n.url, n.product, cover(n), n.video));
+            Ui.Card card = new Ui.Card(MainActivity.this, 9 / 16f).texts(n.title, Ui.join(Ui.when(MainActivity.this, n.date), n.product))
+                    .fresh(n.isNew).corner(n.length > 0 ? Parse.clock(n.length) : "").progress(w == null ? 0 : w.pos, w == null ? 0 : w.duration);
+            images.load(n.thumb, card.picture, Ui.dp(MainActivity.this, 210));
+            card.setOnClickListener(v -> ProductActivity.open(MainActivity.this, "", n.url, n.product, cover(n), n.video));
+            return card;
         }
 
         /** The purchase's own picture, when the library has it loaded. */
         private String cover(News.Item n) {
             for (Parse.Product p : products) if (p.id.equals(n.purchase)) return p.thumb;
             return n.thumb;
-        }
-
-        private View card(String title, String sub, String thumb, long pos, long duration, boolean isNew, View.OnClickListener click) {
-            MainActivity a = MainActivity.this;
-            LinearLayout card = new LinearLayout(a);
-            card.setOrientation(LinearLayout.VERTICAL);
-            card.setFocusable(true);
-            card.setClickable(true);
-            card.setBackground(Ui.focusable(a, Ui.CARD));
-            int pad = Ui.dp(a, 6);
-            card.setPadding(pad, pad, pad, pad);
-            ImageView pic = Ui.videoPicture(a);
-            Ui.round(pic, Ui.dp(a, 6));
-            FrameLayout box = new FrameLayout(a);
-            box.addView(pic, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
-            TextView badge = Ui.badge(a);
-            badge.setVisibility(isNew ? View.VISIBLE : View.GONE);
-            FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(Ui.WRAP, Ui.WRAP, Gravity.TOP | Gravity.END);
-            bl.setMargins(0, pad, pad, 0);
-            box.addView(badge, bl);
-            card.addView(box, new LinearLayout.LayoutParams(Ui.MATCH, Ui.dp(a, 112)));
-            ProgressBar p = Ui.bar(a);
-            Ui.progress(p, pos, duration);
-            card.addView(p, new LinearLayout.LayoutParams(Ui.MATCH, Ui.dp(a, 8)));
-            TextView t = Ui.line(a, 14, Ui.TEXT, true, 1), s = Ui.line(a, 12, Ui.DIM, false, 1);
-            t.setText(title);
-            s.setText(sub);
-            card.addView(t);
-            card.addView(s);
-            images.load(thumb, pic, Ui.dp(a, 210));
-            card.setOnClickListener(click);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(a, 212), Ui.WRAP);
-            lp.setMargins(Ui.dp(a, 8), Ui.dp(a, 2), Ui.dp(a, 8), Ui.dp(a, 2));
-            card.setLayoutParams(lp);
-            return card;
         }
     }
 }

@@ -6,10 +6,11 @@ import android.media.MediaMetadataRetriever;
 import android.os.Build;
 
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.util.Collections;
 
 /**
@@ -29,9 +30,9 @@ final class Stills {
         return v.thumb.isEmpty() ? SCHEME + token + ":" + v.durationSec + ":" + v.id : v.thumb;
     }
 
-    /** One that's already been made, or the picture given. */
-    static String orElse(String videoId, String thumb) {
-        return file(videoId).length() > 0 ? SCHEME + ":0:" + videoId : thumb;
+    /** One that's already been made, or the picture given, or one to make when there's neither. */
+    static String orElse(Store.Watched w, String thumb) {
+        return thumb.isEmpty() || file(w.fileId).length() > 0 ? SCHEME + w.token + ":" + w.duration + ":" + w.fileId : thumb;
     }
 
     static boolean is(String url) {
@@ -65,9 +66,9 @@ final class Stills {
     static byte[] get(String url) throws IOException, InterruptedException {
         String[] p = url.substring(SCHEME.length()).split(":", 3);
         File f = file(p[2]);
-        if (f.length() > 0) return Files.readAllBytes(f.toPath()); // without waiting for one that's being made
+        if (f.length() > 0) return read(f); // without waiting for one that's being made
         synchronized (one) {
-            if (f.length() > 0) return Files.readAllBytes(f.toPath());
+            if (f.length() > 0) return read(f);
             if (p[0].isEmpty() || f.exists() && System.currentTimeMillis() - f.lastModified() < 24 * 3600_000L) throw new IOException("No still");
             synchronized (gate) {
                 while (playing) gate.wait();
@@ -85,11 +86,21 @@ final class Stills {
             File part = new File(f.getPath() + ".part");
             try (FileOutputStream out = new FileOutputStream(part)) {
                 out.write(jpeg);
+                out.getFD().sync(); // or a power cut could leave an empty file, which means "none"
             }
             if (!part.renameTo(f)) throw new IOException("Can't keep the still");
             if (jpeg.length == 0) throw new IOException("No still");
             return jpeg;
         }
+    }
+
+    /** Files.readAllBytes would need Android 8. */
+    private static byte[] read(File f) throws IOException {
+        byte[] all = new byte[(int) f.length()];
+        try (DataInputStream in = new DataInputStream(new FileInputStream(f))) {
+            in.readFully(all);
+        }
+        return all;
     }
 
     /** A frame a little way in, past the titles; another from further on when that one's nearly blank. */

@@ -1,7 +1,6 @@
 package app.gumtv;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -82,9 +81,9 @@ public class PlayerActivity extends Activity {
             open(a, token, fileId, product, thumb);
             return;
         }
-        new AlertDialog.Builder(a).setTitle(title)
-                .setItems(new String[]{"Continue from " + Parse.clock(pos), "Start from the beginning"},
-                        (d, which) -> open(a, token, fileId, product, thumb, which == 1))
+        new Sheet(a, title)
+                .row("▶  Continue", "From " + Parse.clock(pos), () -> open(a, token, fileId, product, thumb, false))
+                .row("⏮  Start from the beginning", "", () -> open(a, token, fileId, product, thumb, true))
                 .show();
     }
 

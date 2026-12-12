@@ -2,25 +2,34 @@ package app.gumtv;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Canvas;
 import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.text.TextUtils;
+import android.text.format.DateUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import java.util.Calendar;
+
 /** Colours and small view builders shared by every screen. */
 final class Ui {
-    static final int BG = 0xFF121212, CARD = 0xFF1F1F1F, TEXT = 0xFFF4F4F4, DIM = 0xFFA8A8A8, ACCENT = 0xFFFF90E8;
+    static final int BG = 0xFF0E1012, CARD = 0xFF1B1F22, CARD_FOCUS = 0xFF2A3035, TEXT = 0xFFF2F4F5, DIM = 0xFF9AA3A8, ACCENT = 0xFFFF90E8,
+            ON_ACCENT = 0xFF0B0D0E;
     static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT, WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
 
     private Ui() {}
@@ -53,23 +62,188 @@ final class Ui {
         return g;
     }
 
-    /** Pink outline when focused. */
-    static Drawable focusable(Context c, int fill) {
+    private static Drawable cardBackground(Context c) {
         StateListDrawable s = new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_focused}, box(0xFF333333, dp(c, 8), dp(c, 3), ACCENT));
-        s.addState(new int[]{}, box(fill, dp(c, 8), 0, 0));
+        s.addState(new int[]{android.R.attr.state_focused}, box(CARD_FOCUS, dp(c, 10), dp(c, 3), ACCENT));
+        s.addState(new int[]{}, box(CARD, dp(c, 10), 0, 0));
         return s;
     }
 
+    /** A pill that fills with the accent colour when focused. */
     static TextView button(Context c, String label, View.OnClickListener click) {
-        TextView b = text(c, label, 15, TEXT, true);
+        TextView b = text(c, label, 14, TEXT, true);
         b.setGravity(Gravity.CENTER);
-        b.setPadding(dp(c, 18), dp(c, 9), dp(c, 18), dp(c, 9));
-        b.setBackground(focusable(c, CARD));
+        b.setPadding(dp(c, 18), dp(c, 8), dp(c, 18), dp(c, 8));
+        StateListDrawable s = new StateListDrawable();
+        s.addState(new int[]{android.R.attr.state_focused}, box(ACCENT, dp(c, 22), 0, 0));
+        s.addState(new int[]{}, box(CARD_FOCUS, dp(c, 22), 0, 0));
+        b.setBackground(s);
+        b.setTextColor(new ColorStateList(new int[][]{{android.R.attr.state_focused}, {}}, new int[]{ON_ACCENT, TEXT}));
         b.setFocusable(true);
         b.setClickable(true);
         b.setOnClickListener(click);
         return b;
+    }
+
+    /** A titled row that scrolls sideways. Cards go into the returned layout. */
+    static LinearLayout row(Context c, LinearLayout parent, String title) {
+        parent.addView(heading(c, title));
+        final int breathe = dp(c, 24);
+        HorizontalScrollView hs = new HorizontalScrollView(c) {
+            /** Shows a little of the next card, and goes all the way back for the first. */
+            @Override
+            protected int computeScrollDeltaToGetChildRectOnScreen(Rect r) {
+                int left = getScrollX(), right = left + getWidth();
+                if (r.left <= breathe) return -left;
+                if (r.right + breathe > right) return Math.min(r.right + breathe - right, r.left - left);
+                return r.left - breathe < left ? r.left - breathe - left : 0;
+            }
+        };
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.setFocusable(false);
+        hs.setClipToPadding(false);
+        hs.setClipChildren(false);
+        LinearLayout items = new LinearLayout(c);
+        items.setBaselineAligned(false);
+        items.setClipChildren(false);
+        hs.addView(items);
+        parent.addView(hs);
+        return items;
+    }
+
+    static TextView heading(Context c, String title) {
+        TextView t = text(c, title, 18, TEXT, true);
+        t.setPadding(dp(c, 6), dp(c, 12), 0, dp(c, 4));
+        return t;
+    }
+
+    /** Picture, labels and progress over it, and two texts under it. Grows a little when focused. */
+    static final class Card extends LinearLayout {
+        final ImageView picture;
+        private final TextView title, sub, corner, fresh;
+        private final ImageView mark;
+        private final View bar;
+        private float done;
+
+        /** The picture is as wide as the card, and this much of that high. */
+        Card(Context c, float shape) {
+            super(c);
+            setOrientation(VERTICAL);
+            setBackground(cardBackground(c));
+            setPadding(dp(c, 5), dp(c, 5), dp(c, 5), dp(c, 8));
+            setFocusable(true);
+            setClickable(true);
+            FrameLayout pic = new FrameLayout(c) {
+                @Override
+                protected void onMeasure(int w, int h) {
+                    super.onMeasure(w, MeasureSpec.makeMeasureSpec(Math.round(MeasureSpec.getSize(w) * shape), MeasureSpec.EXACTLY));
+                }
+            };
+            round(pic, dp(c, 6));
+            picture = videoPicture(c);
+            pic.addView(picture, new FrameLayout.LayoutParams(MATCH, MATCH));
+            mark = new ImageView(c);
+            mark.setImageResource(R.drawable.ic_folder);
+            mark.setBackgroundColor(0x66000000);
+            mark.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            int p = dp(c, 50);
+            mark.setPadding(p, p, p, p);
+            mark.setVisibility(GONE);
+            pic.addView(mark, new FrameLayout.LayoutParams(MATCH, MATCH));
+            corner = label(pic, TEXT, 0xCC000000, Gravity.BOTTOM | Gravity.END, 8);
+            fresh = label(pic, ON_ACCENT, ACCENT, Gravity.TOP | Gravity.END, 5);
+            fresh.setText("NEW");
+            bar = new View(c) {
+                private final Paint paint = new Paint();
+
+                @Override
+                protected void onDraw(Canvas canvas) {
+                    canvas.drawColor(0x99000000);
+                    paint.setColor(ACCENT);
+                    canvas.drawRect(0, 0, Math.max(dp(getContext(), 4), getWidth() * done), getHeight(), paint);
+                }
+            };
+            pic.addView(bar, new FrameLayout.LayoutParams(MATCH, dp(c, 5), Gravity.BOTTOM));
+            addView(pic, new LayoutParams(MATCH, WRAP));
+            title = line(c, 13, TEXT, true, 2);
+            title.setPadding(dp(c, 4), dp(c, 8), dp(c, 4), 0);
+            addView(title);
+            sub = line(c, 11, DIM, false, 1);
+            sub.setSingleLine(true);
+            sub.setMarqueeRepeatLimit(-1);
+            sub.setPadding(dp(c, 4), dp(c, 2), dp(c, 4), 0);
+            addView(sub, new LayoutParams(MATCH, WRAP));
+            setOnFocusChangeListener((v, has) -> {
+                animate().scaleX(has ? 1.06f : 1).scaleY(has ? 1.06f : 1).setDuration(120).start();
+                sub.setEllipsize(has ? TextUtils.TruncateAt.MARQUEE : TextUtils.TruncateAt.END); // scrolls when it's too long
+                sub.setSelected(has);
+            });
+        }
+
+        private TextView label(FrameLayout pic, int color, int fill, int where, int below) {
+            Context c = getContext();
+            TextView t = text(c, "", 10, color, true);
+            t.setBackground(box(fill, dp(c, 4), 0, 0));
+            t.setPadding(dp(c, 6), dp(c, 2), dp(c, 6), dp(c, 2));
+            t.setVisibility(GONE);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(WRAP, WRAP, where);
+            lp.setMargins(0, dp(c, 5), dp(c, 5), dp(c, below));
+            pic.addView(t, lp);
+            return t;
+        }
+
+        Card texts(String name, String about) {
+            title.setText(name);
+            sub.setText(about);
+            sub.setVisibility(about.isEmpty() ? GONE : VISIBLE);
+            return this;
+        }
+
+        Card corner(String s) {
+            corner.setText(s);
+            corner.setVisibility(s.isEmpty() ? GONE : VISIBLE);
+            return this;
+        }
+
+        Card fresh(boolean on) {
+            fresh.setVisibility(on ? VISIBLE : GONE);
+            return this;
+        }
+
+        Card folder(boolean on) {
+            mark.setVisibility(on ? VISIBLE : GONE);
+            return this;
+        }
+
+        Card progress(long pos, long duration) {
+            done = duration <= 0 ? 0 : Math.min(1f, (float) pos / duration);
+            bar.setVisibility(done > 0 ? VISIBLE : GONE);
+            bar.invalidate();
+            return this;
+        }
+    }
+
+    /** "Today", "Yesterday", "3 days ago", "Dec 1". */
+    static String when(Context c, long time) {
+        if (time <= 0) return "";
+        Calendar day = Calendar.getInstance(), today = Calendar.getInstance();
+        day.setTimeInMillis(time);
+        int days = 0;
+        while (days < 7 && day.before(today) && (day.get(Calendar.YEAR) != today.get(Calendar.YEAR)
+                || day.get(Calendar.DAY_OF_YEAR) != today.get(Calendar.DAY_OF_YEAR))) {
+            day.add(Calendar.DAY_OF_YEAR, 1);
+            days++;
+        }
+        if (days == 0) return "Today";
+        if (days == 1) return "Yesterday";
+        if (days < 7) return days + " days ago";
+        return DateUtils.formatDateTime(c, time, DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_ABBREV_MONTH);
+    }
+
+    static String join(String... parts) {
+        StringBuilder b = new StringBuilder();
+        for (String p : parts) if (p != null && !p.isEmpty()) b.append(b.length() > 0 ? " · " : "").append(p);
+        return b.toString();
     }
 
     static void round(View v, int radius) {
@@ -85,7 +259,7 @@ final class Ui {
     static ImageView picture(Context c) {
         ImageView i = new ImageView(c);
         i.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        i.setBackgroundColor(0xFF2A2A2A);
+        i.setBackgroundColor(0xFF101315);
         return i;
     }
 
@@ -93,36 +267,11 @@ final class Ui {
     static ImageView videoPicture(Context c) {
         ImageView i = picture(c);
         android.graphics.drawable.LayerDrawable l = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
-                new android.graphics.drawable.ColorDrawable(0xFF2A2A2A), c.getDrawable(R.drawable.ic_video)});
+                new android.graphics.drawable.ColorDrawable(0xFF101315), c.getDrawable(R.drawable.ic_video)});
         l.setLayerGravity(1, android.view.Gravity.CENTER);
-        l.setLayerSize(1, dp(c, 26), dp(c, 26));
+        l.setLayerSize(1, dp(c, 30), dp(c, 30));
         i.setBackground(l);
         return i;
-    }
-
-    /** The "New" label. */
-    static TextView badge(Context c) {
-        TextView t = text(c, "New", 12, BG, true);
-        t.setPadding(dp(c, 8), dp(c, 2), dp(c, 8), dp(c, 2));
-        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-        g.setColor(ACCENT);
-        g.setCornerRadius(dp(c, 10));
-        t.setBackground(g);
-        t.setVisibility(View.GONE);
-        return t;
-    }
-
-    static ProgressBar bar(Context c) {
-        ProgressBar p = new ProgressBar(c, null, android.R.attr.progressBarStyleHorizontal);
-        p.setMax(1000);
-        p.setProgressTintList(android.content.res.ColorStateList.valueOf(ACCENT));
-        return p;
-    }
-
-    static void progress(ProgressBar p, long pos, long duration) {
-        boolean show = pos > 0 && duration > 0;
-        p.setVisibility(show ? View.VISIBLE : View.GONE);
-        if (show) p.setProgress((int) Math.min(1000, pos * 1000 / duration));
     }
 
     /** A centred spinner, or a message with buttons, over a screen. */
