@@ -45,13 +45,7 @@ Watch the videos and play the audio you've bought on [Gumroad](https://gumroad.c
 
 ## Install
 
-One APK works on Google TV, Android TV and Amazon Fire TV, with Android 7 (Fire OS 6) or newer. The latest version is always at the same link:
-
-```
-https://github.com/hcallen/GumTV/releases/latest/download/GumTV.apk
-```
-
-It also has a short form that's easier to type with a remote: **`aftv.news/1056831`**, or just the code **`1056831`** in the Downloader app.
+One APK works on Google TV, Android TV and Amazon Fire TV, with Android 7 (Fire OS 6) or newer.
 
 ### A. Downloader app (easiest)
 
@@ -68,7 +62,7 @@ It also has a short form that's easier to type with a remote: **`aftv.news/10568
 
 ### B. From a computer with ADB
 
-The computer and TV connect over your home network; no cable is needed.
+Download [GumTV.apk](https://github.com/hcallen/GumTV/releases/latest/download/GumTV.apk) to the computer. The computer and TV connect over your home network; no cable is needed.
 
 **Network ADB (Fire TV and most Google TVs):**
 1. On the TV, turn on ADB (enable Developer options first using the steps above):
@@ -85,7 +79,7 @@ The computer and TV connect over your home network; no cable is needed.
 
 ### C. From a phone
 
-Send the APK with "Send Files to TV" (installed on both phone and TV), then open it on the TV.
+Download [GumTV.apk](https://github.com/hcallen/GumTV/releases/latest/download/GumTV.apk) and send it with "Send Files to TV" (installed on both phone and TV), then open it on the TV.
 
 ### Then
 
