@@ -15,8 +15,10 @@ import java.util.Locale;
 
 /** A screen with the menu at its left edge: the library, and a purchase with its folders. */
 abstract class MenuActivity extends Activity {
+    /** The library's usual order, by Gumroad's name for it. */
+    static final String NEWEST = "purchase_date";
     SideBar side;
-    private TextView searchLabel, filterLabel;
+    private TextView searchLabel, filterLabel, updateLabel;
     /** Where focus was before the menu opened. */
     private View lastContent;
     /** The filter this screen last showed; another screen can change it. */
@@ -51,6 +53,7 @@ abstract class MenuActivity extends Activity {
         side.item(R.drawable.ic_sort, "Sort", this::sortSheet);
         filterLabel = side.item(R.drawable.ic_film, "", this::filterSheet);
         side.item(R.drawable.ic_refresh, "Refresh", this::refresh);
+        updateLabel = side.item(R.drawable.ic_update, "", this::update);
         side.item(R.drawable.ic_signout, "Sign out", () -> new Sheet(this, "Sign out of Gumroad?")
                 .row("Stay signed in", "", () -> {})
                 .row("Sign out", "On this TV", () -> {
@@ -71,6 +74,17 @@ abstract class MenuActivity extends Activity {
         applied = Filter.now();
         Ui.setText(searchLabel, query().isEmpty() ? "Search" : "Search: " + query());
         Ui.setText(filterLabel, "Filter: " + Filter.now().label.toLowerCase(Locale.ROOT));
+        Updater.Release update = Updater.waiting();
+        Ui.setText(updateLabel, update == null ? "Check for updates" : "Update to " + update.version());
+    }
+
+    private void update() {
+        Ui.setText(updateLabel, "Checking…");
+        App.run(this, Updater::check, (latest, err) -> {
+            labels();
+            if (err == null) Updater.show(this, latest);
+            else Updater.failed(this, err);
+        });
     }
 
     void search() {
@@ -78,9 +92,9 @@ abstract class MenuActivity extends Activity {
     }
 
     private void sortSheet() {
-        boolean newest = sort().equals("purchase_date");
+        boolean newest = sort().equals(NEWEST);
         new Sheet(this, "Sort your library")
-                .row("Newest purchases", newest ? "✓ Now" : "", () -> sortBy("purchase_date"))
+                .row("Newest purchases", newest ? "✓ Now" : "", () -> sortBy(NEWEST))
                 .row("Recently updated", newest ? "" : "✓ Now", () -> sortBy("recently_updated")).show();
     }
 
@@ -91,7 +105,7 @@ abstract class MenuActivity extends Activity {
     }
 
     static String sort() {
-        return Store.prefs().getString("sort", "purchase_date");
+        return Store.prefs().getString("sort", NEWEST);
     }
 
     private void filterSheet() {

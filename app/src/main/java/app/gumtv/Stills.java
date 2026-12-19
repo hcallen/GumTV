@@ -69,7 +69,7 @@ final class Stills {
         if (f.length() > 0) return read(f); // without waiting for one that's being made
         synchronized (one) {
             if (f.length() > 0) return read(f);
-            if (p[0].isEmpty() || f.exists() && System.currentTimeMillis() - f.lastModified() < 24 * 3600_000L) throw new IOException("No still");
+            if (p[0].isEmpty() || f.exists() && System.currentTimeMillis() - f.lastModified() < News.DAY) throw new IOException("No still");
             synchronized (gate) {
                 while (playing) gate.wait();
             }

@@ -119,6 +119,10 @@ LOGIN_PAGE = """<form method=post action=/login>%s<input type=email name=email><
 CODE_PAGE = """<h3>To protect your account, we have sent an Authentication Token to me@example.com. Please enter it here to continue.</h3><form method=post action=/two-factor>%s<input type=text name=token><button type=submit>Login</button></form>"""
 
 
+NOTES = "**New in 9.9**\r\n" + "".join(f"- **Change {i}**: something in GumTV works better than it did, told in a sentence that needs two lines.\r\n" for i in range(1, 9)) \
+    + "\r\n**Fixes**\r\n- A short fix.\r\n- See [the list](https://example.com) for `more`.\r\n\r\nInstall: download **GumTV.apk** and open it on your TV.\r\n"
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -146,6 +150,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, "text/html", ((LOGIN_PAGE if path == "/login" else CODE_PAGE) % alert).encode())
         if path == "/library" and "mock_signed_in" not in self.headers.get("Cookie", ""):
             return self.send(302, "text/plain", b"", [("Location", "/login")])
+        if path == "/releases/latest" and os.path.exists(os.path.join(MEDIA, "GumTV.apk")):  # an update, once there's an APK to offer
+            return self.send(200, "application/json", json.dumps({"tag_name": "v9.9", "body": NOTES, "assets": [
+                {"name": "GumTV.apk", "browser_download_url": f"http://{self.headers.get('Host')}/update/GumTV.apk"}]}).encode())
+        if path == "/update/GumTV.apk":
+            return self.media("GumTV.apk", "application/vnd.android.package-archive")
         if path == "/mock/add":
             added[:] = [("n1", "Workshop, part 4"), ("n2", "Workshop, part 5")]
             return self.send(200, "text/plain", b"added")

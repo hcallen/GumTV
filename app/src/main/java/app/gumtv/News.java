@@ -27,7 +27,7 @@ import java.util.concurrent.Future;
  * are always looked into, and everything else once a week.
  */
 final class News {
-    private static final long HOUR = 3600_000, DAY = 24 * HOUR;
+    static final long HOUR = 3600_000, DAY = 24 * HOUR;
     private static final long EVERY = 3 * HOUR, KEEP = 30 * DAY;
     private static final int MOST = 60; // purchases opened in one check
     private static final int DATES = 800; // videos dated in one check

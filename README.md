@@ -2,27 +2,43 @@
 
 Watch the videos and play the audio you've bought on [Gumroad](https://gumroad.com) on your TV. For Android TV, Google TV and Amazon Fire TV.
 
-| Home | A purchase |
-| --- | --- |
-| ![Home with the newest videos and audio](docs/home.png) | ![A purchase with its folders](docs/purchase.png) |
+![The home screen: what you were playing, then the newest videos and audio](docs/screenshots/home.jpg)
 
-<sub>Shown with test data.</sub>
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/purchase.jpg" alt="A course with a lesson and its folders, and the menu at the left edge" width="100%"><br><b>Purchases:</b> lessons and folders, laid out as on Gumroad</td>
+<td width="50%" valign="top"><img src="docs/screenshots/folder.jpg" alt="Inside a folder: workshop videos with their pictures and lengths" width="100%"><br><b>Folders:</b> every video with a picture and its length</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/video.jpg" alt="A video with the player’s controls showing" width="100%"><br><b>Video:</b> captions, playback speed, and the next one by itself</td>
+<td width="50%" valign="top"><img src="docs/screenshots/audio.jpg" alt="A song playing, with the album cover on the screen" width="100%"><br><b>Audio:</b> albums, audiobooks and podcasts, with their cover</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/continue.jpg" alt="Choosing whether to continue a video or start from the beginning" width="100%"><br><b>Continue</b> where you stopped, here or on the website</td>
+<td width="50%" valign="top"><img src="docs/screenshots/filter.jpg" alt="The filter: audio, video, audio and video, or all" width="100%"><br><b>Filter:</b> audio, video, both or everything</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/search.jpg" alt="The search bar above the keyboard" width="100%"><br><b>Search</b> your whole library</td>
+<td width="50%" valign="top"><img src="docs/screenshots/menu.jpg" alt="The menu open over the library" width="100%"><br><b>Menu:</b> at the left edge of every page</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/sign-in.jpg" alt="The sign-in screen with a QR code" width="100%"><br><b>Sign in</b> with your phone</td>
+<td width="50%" valign="top"><img src="docs/screenshots/update.jpg" alt="The update pop-up with the release notes" width="100%"><br><b>Updates</b> from inside the app</td>
+</tr>
+</table>
+
+<sub>Shown with made-up purchases.</sub>
 
 ## Features
 
-- **Your whole library**: every purchase on your Gumroad account, with search and sorting by newest purchase or latest update.
-- **Filter**: show purchases with audio, with video, with audio or video (how it starts), or all of them. The rows on the home screen, what a purchase lists and what plays next follow it.
-- **Easy sign-in**: scan the QR code and type your email and password on your phone or computer, including Gumroad's emailed or authenticator code. You can also sign in with the remote.
-- **Audio too**: albums, audiobooks and podcasts (MP3, M4A, AAC, FLAC and WAV) play with their cover on the screen, one after another, with their own playback speed. Audio stops when you leave the player.
-- **Continue playing**: the home screen shows what you're in the middle of. Pick a video you've started and GumTV asks whether to continue or start from the beginning. Each purchase also has a Continue button that knows the next video.
-- **Newest**: a row on the home screen with the latest videos and audio from everything you own, by upload date (one card for an album). Files a creator has just added, to a purchase or in an update, are marked New until you play them.
-- **A picture for every video**: when a creator hasn't added one, GumTV takes a still from the video.
-- **Remembers your place** in every video and audio file, on the TV and in your Gumroad account, so the website and the TV pick up from the same spot.
-- **Organised like on Gumroad**: a purchase shows its pages and folders; open one to see its videos, and press Back to return to the folders. Bundles and membership updates are there too, with lengths, progress bars and ticks for finished videos.
-- **Made for the remote**: search, sorting and the rest are in a menu at the left edge, on the home screen and inside every purchase and folder. While watching, left and right skip 10 seconds (hold to go faster), and the next video starts by itself.
-- **Captions and playback speed**, with your speed remembered.
-- **Adaptive quality** that follows your connection.
-- **Light**: about 1 MB.
+- **Your whole library**, with search, sorting, and a filter for audio, video, both or everything.
+- **Video and audio** (MP3, M4A, AAC, FLAC and WAV), one after another, with captions and playback speed.
+- **Remembers your place** on the TV and in your Gumroad account, so the website and the TV stay together.
+- **Continue playing and Newest** on the home screen, with a New label on what creators have just added.
+- **Pages, folders, bundles and memberships**, laid out as on Gumroad, with a picture for every video.
+- **Easy sign-in**: scan a QR code and type on your phone, or use the remote.
+- **Updates** from inside the app, with what's new in each version.
+- **Light and made for the remote**: about 1 MB.
 
 ## Install
 
@@ -72,24 +88,21 @@ Send the APK with "Send Files to TV" (installed on both phone and TV), then open
 
 GumTV appears in the TV's app row (on Fire TV, under **Your Apps & Games**). Open it, choose **Sign in** and scan the code with your phone.
 
-To update, install the new version the same way. It goes over the old one and keeps your sign-in, settings and place in everything you've played.
+### Updating
 
-## Remote
+GumTV looks for a new version once a day. When there is one, a pop-up shows what's new, once; after that it waits in the menu as **Update to** the new version. **Check for updates** in the menu looks right away.
 
-Left at the start of a row opens the menu. On the home screen, Back does too.
+1. Choose **Install now**. The first time, the TV's settings open: allow **GumTV** to install apps, go back, and choose the update in the menu again.
+2. When Android asks whether to update, choose **Update**.
+3. GumTV closes while it updates. Open it again: your sign-in, settings and place in everything you've played are still there.
 
-| Button | While playing |
-| --- | --- |
-| Left / Right | Back / forward 10 seconds; hold to go faster. With audio, the controls stay on the screen and these move between them |
-| OK | Show the controls (play, next, captions, speed) |
-| Back | Hide the controls (video), then leave |
-| Next / Previous | Next / previous file |
+GumTV 0.1 and older can't update themselves. Install the new version over them, the same way as the first time.
 
 ## Privacy
 
 - You sign in on Gumroad's own page. GumTV keeps the session, as a browser does, and never stores your password.
 - What you type on the phone page is encrypted between the phone and the TV, and the page only exists while the sign-in screen is open.
-- GumTV talks to Gumroad and the servers it plays videos from, and to nobody else.
+- GumTV talks to Gumroad, the servers it plays from, and GitHub, where it looks for a new version once a day. Like any website, GitHub sees your internet address, but nothing about your account or library.
 
 ## Build
 

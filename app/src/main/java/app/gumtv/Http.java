@@ -111,9 +111,15 @@ final class Http {
 
     /** A picture, from the disk cache when its server allows. Never sends cookies. */
     static byte[] getImage(String address, int maxBytes) throws IOException {
+        return download(address, maxBytes, true);
+    }
+
+    /** A file from anywhere, following redirects. Never sends cookies. */
+    static byte[] download(String address, int maxBytes, boolean cached) throws IOException {
         URL url = new URL(address);
         for (int i = 0; i < 5; i++) {
             HttpURLConnection c = connect(url);
+            c.setUseCaches(cached);
             int code = c.getResponseCode();
             if (code >= 300 && code < 400 && c.getHeaderField("Location") != null) {
                 url = new URL(url, c.getHeaderField("Location"));

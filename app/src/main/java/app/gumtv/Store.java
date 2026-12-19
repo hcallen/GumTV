@@ -164,7 +164,7 @@ final class Store {
     static int kinds(String id) {
         long noted = checked().getLong(id, 0); // 0.0.3 wrote 0 for "has videos", without looking for audio
         if (kinds(noted)) return (int) noted;
-        return noted > System.currentTimeMillis() - 7L * 24 * 3600 * 1000 ? Filter.LOOKED : 0;
+        return noted > System.currentTimeMillis() - 7 * News.DAY ? Filter.LOOKED : 0;
     }
 
     static synchronized void addKinds(String id, int found) {

@@ -2,6 +2,11 @@ package app.gumtv;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.graphics.Typeface;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.BulletSpan;
+import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.widget.FrameLayout;
@@ -9,11 +14,16 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.List;
+
 /** A panel of choices that slides in on the right. OK chooses; Left or Back closes. */
 final class Sheet {
+    private static final String CLOSE = "OK  choose  ·  ◀ or BACK  close";
     private final Activity a;
     private final Dialog dialog;
     private final LinearLayout panel, list;
+    private final ScrollView choices;
+    private final TextView hint;
 
     Sheet(Activity a, String title) {
         this.a = a;
@@ -27,16 +37,16 @@ final class Sheet {
         TextView t = Ui.line(a, 20, Ui.TEXT, true, 2);
         t.setText(title);
         panel.addView(t);
-        TextView hint = Ui.text(a, "OK  choose  ·  ◀ or BACK  close", 12, Ui.DIM, false);
+        hint = Ui.text(a, CLOSE, 12, Ui.DIM, false);
         hint.setPadding(0, Ui.dp(a, 3), 0, Ui.dp(a, 14));
         panel.addView(hint);
         list = new LinearLayout(a);
         list.setOrientation(LinearLayout.VERTICAL);
-        ScrollView scroll = new ScrollView(a);
-        scroll.setVerticalScrollBarEnabled(false);
-        scroll.setFocusable(false);
-        scroll.addView(list);
-        panel.addView(scroll, new LinearLayout.LayoutParams(Ui.MATCH, 0, 1));
+        choices = new ScrollView(a);
+        choices.setVerticalScrollBarEnabled(false);
+        choices.setFocusable(false);
+        choices.addView(list);
+        panel.addView(choices, new LinearLayout.LayoutParams(Ui.MATCH, 0, 1));
         int m = Ui.dp(a, 24);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Ui.dp(a, 370), Ui.MATCH, Gravity.END);
         lp.setMargins(m, m, m, m);
@@ -47,6 +57,51 @@ final class Sheet {
             if (e.getAction() == KeyEvent.ACTION_DOWN) d.dismiss();
             return true;
         });
+    }
+
+    /** Text above the choices, in a wider panel. When it's long, Up goes to it and Up and Down scroll it. */
+    Sheet notes(List<Updater.Note> lines) {
+        panel.getLayoutParams().width = Ui.dp(a, 480);
+        choices.setLayoutParams(new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
+        LinearLayout col = new LinearLayout(a);
+        col.setOrientation(LinearLayout.VERTICAL);
+        int side = Ui.dp(a, 14);
+        col.setPadding(side, Ui.dp(a, 4), side, Ui.dp(a, 10));
+        for (Updater.Note n : lines) {
+            TextView t = Ui.text(a, "", n.heading() ? 15 : 14, n.heading() ? Ui.ACCENT : Ui.TEXT, n.heading());
+            t.setPadding(0, Ui.dp(a, n.heading() ? 10 : 5), 0, 0);
+            t.setText(styled(n));
+            col.addView(t);
+        }
+        ScrollView text = new ScrollView(a) {
+            @Override
+            protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                super.onLayout(changed, l, t, r, b);
+                boolean more = col.getHeight() > getHeight();
+                if (more == isFocusable()) return;
+                setFocusable(more);
+                post(() -> hint.setText(more ? "OK  choose  ·  ▲  read more  ·  ◀ or BACK  close" : CLOSE));
+            }
+        };
+        text.setFocusable(false); // until it turns out to be too long to show at once
+        text.setBackground(Ui.focusable(Ui.box(0, Ui.dp(a, 10), Ui.dp(a, 2), Ui.ACCENT), Ui.box(0, Ui.dp(a, 10), 0, 0)));
+        text.addView(col);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.MATCH, 0, 1);
+        lp.bottomMargin = Ui.dp(a, 12);
+        panel.addView(text, panel.indexOfChild(choices), lp);
+        return this;
+    }
+
+    private CharSequence styled(Updater.Note n) {
+        SpannableStringBuilder out = new SpannableStringBuilder();
+        String[] parts = n.text().split("\\*\\*");
+        for (int i = 0; i < parts.length; i++) {
+            int from = out.length();
+            out.append(parts[i]);
+            if (i % 2 == 1) out.setSpan(new StyleSpan(Typeface.BOLD), from, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        if (n.bullet()) out.setSpan(new BulletSpan(Ui.dp(a, 10), Ui.ACCENT), 0, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return out;
     }
 
     /** A choice, with a line about it (or an empty one). */

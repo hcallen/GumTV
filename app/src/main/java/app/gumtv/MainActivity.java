@@ -190,6 +190,23 @@ public class MainActivity extends MenuActivity {
         }
     }
 
+    @Override
+    public void onWindowFocusChanged(boolean now) {
+        super.onWindowFocusChanged(now);
+        if (now) offerUpdate();
+    }
+
+    /** Looks for a new GumTV once a day, and shows it when the library is up and nothing else is open. */
+    private void offerUpdate() {
+        if (products.isEmpty() || !query.isEmpty() || side.isOpen() || !hasWindowFocus()) return;
+        if (Updater.takeTurn()) App.run(this, Updater::check, (latest, err) -> {
+            if (err != null) return;
+            labels();
+            offerUpdate();
+        });
+        else Updater.offer(this);
+    }
+
     private record Rows(List<CardData> watching, List<CardData> news, Set<String> badges) {}
 
     private Rows readTop() {
@@ -360,6 +377,7 @@ public class MainActivity extends MenuActivity {
                 status.hide();
                 grid.post(this::toTop);
                 if (q.isEmpty()) lookForNew();
+                offerUpdate();
             } else {
                 adapter.notifyItemRangeInserted(from, lib.products.size());
             }
@@ -455,7 +473,7 @@ public class MainActivity extends MenuActivity {
         public void onBindViewHolder(Holder h, int i) {
             if (h.text != null) {
                 h.text.setText(query.isEmpty() ? "Library" : "Results for “" + query + "”");
-                h.about.setText(Ui.join(sort().equals("purchase_date") ? "Newest purchases first" : "Recently updated first",
+                h.about.setText(Ui.join(sort().equals(NEWEST) ? "Newest purchases first" : "Recently updated first",
                         query.isEmpty() ? "" : "BACK shows everything"));
                 return;
             }
