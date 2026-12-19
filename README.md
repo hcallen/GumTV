@@ -26,9 +26,53 @@ Watch the videos and play the audio you've bought on [Gumroad](https://gumroad.c
 
 ## Install
 
-1. Download **GumTV.apk** from the [latest release](https://github.com/hcallen/GumTV/releases/latest), or build it (below).
-2. On the TV, allow installing from unknown sources, then `adb connect <TV address>` and `adb install -r GumTV.apk`.
-3. Open GumTV, choose **Sign in** and scan the code.
+One APK works on Google TV, Android TV and Amazon Fire TV, with Android 7 (Fire OS 6) or newer. The latest version is always at the same link:
+
+```
+https://github.com/hcallen/GumTV/releases/latest/download/GumTV.apk
+```
+
+It also has a short form that's easier to type with a remote: **`aftv.news/1056831`**, or just the code **`1056831`** in the Downloader app.
+
+### A. Downloader app (easiest)
+
+**Google TV / Android TV**
+1. Settings → System → About ▶ click **Android TV OS build** 7 times to turn on Developer options.
+2. Install **Downloader** (by AFTVnews) from the Play Store.
+3. Settings → Apps → Security & restrictions → **Unknown sources** ▶ allow **Downloader**.
+4. Open Downloader, enter **1056831**, and choose **Install**.
+
+**Amazon Fire TV**
+1. Install **Downloader** (by AFTVnews) from the Amazon Appstore.
+2. Settings → My Fire TV → **Developer options** → **Install unknown apps** ▶ turn on **Downloader**. If Developer options is missing: Settings → My Fire TV → **About** ▶ click your device's name 7 times.
+3. Open Downloader, enter **1056831**, and choose **Install**.
+
+### B. From a computer with ADB
+
+The computer and TV connect over your home network; no cable is needed.
+
+**Network ADB (Fire TV and most Google TVs):**
+1. On the TV, turn on ADB (enable Developer options first using the steps above):
+   - Fire TV: Settings → My Fire TV → Developer options → **ADB debugging**.
+   - Google TV / Android TV: Settings → System → Developer options → **USB debugging**. Despite the name, on TVs this also turns on ADB over the home network.
+2. Find the TV's IP address: Settings → Network & Internet (Google TV) or Settings → My Fire TV → About → Network (Fire TV).
+3. On the computer: `adb connect <tv-ip>:5555`, then accept the **Allow USB debugging?** prompt on the TV (it uses that name for network connections too).
+4. `adb install -r GumTV.apk`
+
+**Wireless debugging (Android TV 11 or later on Wi-Fi, if `adb connect <tv-ip>:5555` is refused):**
+1. On the TV: Developer options → **Wireless debugging** → turn it on, then **Pair device with pairing code**.
+2. `adb pair <tv-ip>:<pair-port>` (enter the code), then `adb connect <tv-ip>:<port>` using the port shown on the Wireless debugging screen.
+3. `adb install -r GumTV.apk`
+
+### C. From a phone
+
+Send the APK with "Send Files to TV" (installed on both phone and TV), then open it on the TV.
+
+### Then
+
+GumTV appears in the TV's app row (on Fire TV, under **Your Apps & Games**). Open it, choose **Sign in** and scan the code with your phone.
+
+To update, install the new version the same way. It goes over the old one and keeps your sign-in, settings and place in everything you've played.
 
 ## Remote
 
