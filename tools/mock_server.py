@@ -41,6 +41,14 @@ def make_media():
                             "-t", "120", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-g", "10", f"{MEDIA}/clip_{i}.mp4"], check=True)
 
 
+    # An album: one tone per track, each format GumTV plays, and a cover inside the first.
+    for n, (i, _, ext) in enumerate(TRACKS + PODCAST):
+        if not os.path.exists(f"{MEDIA}/{i}.{ext}"):
+            cover = ["-i", f"{MEDIA}/cover5.jpg", "-map", "0", "-map", "1", "-c:v", "copy", "-disposition:v", "attached_pic"] if n == 0 else []
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency={220 + 110 * n}", *cover,
+                            "-t", "60", f"{MEDIA}/{i}.{ext}"], check=True)
+
+
 def file(i, name):
     return {"type": "file", "id": i, "file_name": name, "stream_url": f"/s/tok/{i}", "duration": 120, "content_length": 120,
             "thumbnail_url": None, "latest_media_location": positions.get(i)}
@@ -51,6 +59,14 @@ FILES = [("a", "Welcome"), ("b", "Setting up your workspace"), ("c", "The first 
          ("f", "Workshop, part 1"), ("g", "Workshop, part 2"), ("h", "Workshop, part 3")]
 
 
+TRACKS = [("t1", "First light", "mp3"), ("t2", "Long way round", "m4a"), ("t3", "Interlude", "flac"), ("t4", "Field recording", "wav"), ("t5", "Last train", "aac")]
+PODCAST = [("t7", "Episode 1", "mp3"), ("t8", "Episode 2", "m4a")]
+
+
+def track(i, name, ext):
+    return {**file(i, name), "stream_url": None, "extension": ext.upper(), "duration": 60, "content_length": 60}
+
+
 def props_for(path, query):
     if path == "/library":
         page = int((re.search(r"page=(\d+)", query) or [0, 1])[1])
@@ -58,12 +74,18 @@ def props_for(path, query):
         names = [f"Course number {n}" for n in range(1, 34)]
         names = [n for n in names if q in n.lower()]
         return "Library/Index", {"results": [{"product": {"name": n, "creator": {"name": "Ada Example"}, "thumbnail_url": f"http://HOST/cover{n.split()[-1]}.jpg", "native_type": "membership" if n.endswith(" 32") else "course"},
-                                              "purchase": {"id": n, "download_url": "http://x/d/" + ("gone" if n.endswith("r 2") else "tok1" if n.endswith(" 1") else "tok32" if n.endswith(" 32") else "pdf" if int(n.split()[-1]) % 3 == 0 or int(n.split()[-1]) > 14 and int(n.split()[-1]) < 31 else "tok"), "variants": None}}
+                                              "purchase": {"id": n, "download_url": "http://x/d/" + ("gone" if n.endswith("r 2") else "tok1" if n.endswith(" 1") else "tok32" if n.endswith(" 32") else "album" if n.endswith("r 4") else "podcast" if n.endswith("r 5") else "pdf" if int(n.split()[-1]) % 3 == 0 or int(n.split()[-1]) > 14 and int(n.split()[-1]) < 31 else "tok"), "variants": None}}
                                              for n in names[(page - 1) * 15:page * 15]],
                                  "pagination": {"page": page, "pages": max(1, -(-len(names) // 15))}}
     if path == "/d/pdf":  # nothing to watch
         return "UrlRedirects/DownloadPage", {"token": "pdf", "purchase": None, "content": {"rich_content_pages": None, "posts": [], "content_items": [
             {"type": "file", "id": "x", "file_name": "An e-book", "stream_url": None}]}}
+    if path == "/d/album":  # five audio files, one the player can't open, and a video
+        return "UrlRedirects/DownloadPage", {"token": "album", "redirect_id": "u4", "purchase": {"id": "p4", "product_name": "Album", "seller_name": "Ada Example"}, "content": {
+            "rich_content_pages": None, "posts": [], "content_items": [*[track(*t) for t in TRACKS], track("t6", "Old format", "wma"), file("b", "Making of")]}}
+    if path == "/d/podcast":  # audio only
+        return "UrlRedirects/DownloadPage", {"token": "podcast", "redirect_id": "u5", "purchase": {"id": "p5", "product_name": "Podcast", "seller_name": "Ada Example"},
+                                             "content": {"rich_content_pages": None, "posts": [], "content_items": [track(*t) for t in PODCAST]}}
     if path == "/d/gone":
         return "UrlRedirects/MembershipInactive", {}
     if path == "/d/post":
@@ -83,7 +105,7 @@ def props_for(path, query):
                     {"type": "fileEmbedGroup", "attrs": {"name": "Extras", "expandedByDefault": False}, "content": [embed("d"), embed("e")]},
                     {"type": "fileEmbedGroup", "attrs": {"name": "Workshop recordings", "expandedByDefault": False}, "content": [embed(i) for i in ["f", "g", "h"] + [m[0] for m in more]]}]}}],
             "posts": posts}}
-    if re.match(r"/s/(tok\d*|post)/", path):
+    if re.match(r"/s/(tok\d*|post|album)/[^t]", path):
         return "UrlRedirects/Stream", {"url_redirect_id": "u1", "purchase_id": "p1", "playlist": [
             {"external_id": i, "guid": "real", "title": n, "content_length": 120, "latest_media_location": positions.get(i),
              "sources": [f"/r/tok/{i}/" + ("stream.smil" if i == "d" else "index.m3u8"), f"/media/{GUID}/" + ("broken.mp4" if i == "g" else f"v.mp4?sig=1&of={i}")],
@@ -94,7 +116,7 @@ def props_for(path, query):
 
 # Sign in with anything@example.com / secret, then code 123456. Same fields as Gumroad's own forms.
 LOGIN_PAGE = """<form method=post action=/login>%s<input type=email name=email><input type=password autocomplete=current-password name=password><button type=submit>Login</button></form>"""
-CODE_PAGE = """<h3>We have sent an Authentication Token to you. Please enter it here to continue.</h3><form method=post action=/two-factor>%s<input type=text name=token><button type=submit>Login</button></form>"""
+CODE_PAGE = """<h3>To protect your account, we have sent an Authentication Token to me@example.com. Please enter it here to continue.</h3><form method=post action=/two-factor>%s<input type=text name=token><button type=submit>Login</button></form>"""
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -127,6 +149,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/mock/add":
             added[:] = [("n1", "Workshop, part 4"), ("n2", "Workshop, part 5")]
             return self.send(200, "text/plain", b"added")
+        if path.startswith("/media_urls/"):  # where audio is, as {id: [address]}
+            ids = re.findall(r"file_ids\[\]=([^&]+)", unquote_plus(query))
+            return self.send(200, "application/json", json.dumps({i: [f"http://{self.headers.get('Host')}/audio/{i}.{e}?sig=1"] for i, _, e in TRACKS + PODCAST if i in ids}).encode())
+        if re.fullmatch(r"/audio/t\d\.\w+", path):
+            return self.media(path[7:], {"mp3": "audio/mpeg", "m4a": "audio/mp4"}.get(path[-3:], "application/octet-stream"), [("Last-Modified", "Tue, 01 Dec 2026 12:00:00 GMT")])
         found = props_for(path, query)
         if found:
             data = html.escape(json.dumps({"component": found[0], "props": found[1]}).replace("//HOST/", "//" + self.headers.get("Host", "") + "/"))

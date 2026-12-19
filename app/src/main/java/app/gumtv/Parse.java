@@ -7,6 +7,7 @@ import org.json.JSONObject;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,6 +25,9 @@ final class Parse {
     private static final Pattern CSRF = Pattern.compile("<meta[^>]*name=\"csrf-token\"[^>]*content=\"([^\"]+)\"");
     private static final Pattern TOKEN = Pattern.compile("/(?:d|r|s)/([A-Za-z0-9_-]+)");
     private static final Pattern ENTITY = Pattern.compile("&(quot|amp|lt|gt|apos|#\\d{1,7}|#x[0-9a-fA-F]{1,6});");
+
+    /** What Gumroad counts as audio, without WMA, which the player can't open. */
+    private static final Set<String> AUDIO = new HashSet<>(Arrays.asList("mp3", "aac", "wav", "m4a", "flac"));
 
     private Parse() {}
 
@@ -140,6 +144,8 @@ final class Parse {
         JSONObject purchase = props.optJSONObject("purchase");
         c.title = fallbackTitle == null || fallbackTitle.isEmpty() ? str(purchase, "product_name") : fallbackTitle;
         c.seller = str(purchase, "seller_name");
+        c.redirectId = str(props, "redirect_id");
+        c.purchaseId = str(purchase, "id");
         JSONObject content = props.optJSONObject("content");
         if (content == null) return c;
 
@@ -208,8 +214,10 @@ final class Parse {
                 collect(it.optJSONArray("children"), out);
                 continue;
             }
-            if (str(it, "stream_url").isEmpty()) continue; // not a video
+            boolean audio = str(it, "stream_url").isEmpty();
+            if (audio && !AUDIO.contains(str(it, "extension").toLowerCase(Locale.ROOT))) continue; // nothing to play
             Video v = new Video(str(it, "id"), str(it, "file_name"));
+            v.audio = audio;
             v.thumb = str(it, "thumbnail_url");
             v.durationSec = it.optLong("duration", it.optLong("content_length", 0));
             JSONObject at = it.optJSONObject("latest_media_location");
@@ -221,7 +229,7 @@ final class Parse {
         }
     }
 
-    /** Finds the videos and folders in a page's rich text. */
+    /** Finds the videos, audio and folders in a page's rich text. */
     private static void walk(Object node, Map<String, Video> videos, Set<String> placed, List<Content.Entry> out) {
         if (node instanceof JSONArray) {
             JSONArray a = (JSONArray) node;
@@ -274,6 +282,15 @@ final class Parse {
             return s;
         }
         return null;
+    }
+
+    /** The same for audio, from Gumroad's answer about its links. Null when it isn't listed. */
+    static Stream audio(JSONObject links, String fileId) {
+        JSONArray urls = links.optJSONArray(fileId);
+        if (urls == null || urls.isNull(0)) return null;
+        Stream s = new Stream();
+        s.file = urls.optString(0);
+        return s;
     }
 
     /** "2026-01-02T03:04:05.678Z" to epoch ms; 0 when unreadable. */

@@ -20,6 +20,7 @@ public class App extends Application {
     public void onCreate() {
         super.onCreate();
         app = this;
+        Store.upgrade();
         try {
             android.net.http.HttpResponseCache.install(new File(getCacheDir(), "pictures"), 32L << 20);
         } catch (IOException ignored) {
@@ -40,7 +41,8 @@ public class App extends Application {
 
     /** Runs work in the background and answers on the main thread, unless the screen has closed. */
     static <T> void run(Activity a, Work<T> work, Done<T> done) {
-        pool.execute(() -> {
+        Session session = Session.current();
+        pool.execute(Session.bind(() -> {
             T r = null;
             Exception err = null;
             try {
@@ -51,13 +53,13 @@ public class App extends Application {
             final T result = r;
             final Exception error = err;
             main.post(() -> {
-                if (!a.isDestroyed() && !a.isFinishing()) done.on(result, error);
+                if (session.valid() && !a.isDestroyed() && !a.isFinishing()) done.on(result, error);
             });
-        });
+        }));
     }
 
     static void background(Runnable r) {
-        pool.execute(r);
+        pool.execute(Session.bind(r));
     }
 
     static String explain(Exception e) {

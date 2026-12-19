@@ -93,6 +93,18 @@ public class ParseTest {
     }
 
     @Test
+    public void findsAudioTheTvCanPlay() throws Exception {
+        StringBuilder items = new StringBuilder();
+        for (String ext : new String[]{"MP3", "aac", "WAV", "M4A", "FLAC", "WMA", "PDF", "ZIP"})
+            items.append("{'type':'file','id':'").append(ext).append("','file_name':'").append(ext).append("','extension':'").append(ext).append("','stream_url':null,'duration':75},");
+        Content c = Parse.content(json("{'token':'tok','content':{'content_items':[" + items + video("v", "Film", "") + "]}}"), "T");
+        assertEquals("MP3 aac WAV M4A FLAC Film", tree(c.entries));
+        assertTrue(c.videos().get(0).audio);
+        assertEquals(75, c.videos().get(0).durationSec);
+        assertFalse(c.videos().get(5).audio);
+    }
+
+    @Test
     public void picksStreamSources() throws Exception {
         JSONObject props = json("{'url_redirect_id':'u','purchase_id':'p','playlist':["
                 + "{'external_id':'a','guid':'REAL','sources':['/r/tok/a/index.m3u8','https://files.example/attachments/ef64f2fef0d6c776a337050020423fc0/original/v.mp4?Sig=1'],"

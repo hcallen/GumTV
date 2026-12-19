@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 /**
- * The newest videos in the library, by the date their files were uploaded, and which of them were added to purchases
+ * The newest videos and audio in the library, by the date their files were uploaded, and which of them were added to purchases
  * since they were last looked into. The first look only notes what's there.
  * Gumroad's "recently updated" order moves when files are added, but not when an update is posted, so memberships
  * are always looked into, and everything else once a week.
@@ -36,13 +36,12 @@ final class News {
     private static final String CHECKED = "library_checked";
     private static boolean checking;
     private static int datedNow;
-    private static volatile int account;
 
     private News() {}
 
     static final class Item {
         String purchase = "", url = "", product = "", thumb = "", video = "", title = "";
-        boolean isNew;
+        boolean isNew, audio;
         /** When it was uploaded, or 0; and what it's sorted by. */
         long date, time;
         long length;
@@ -68,8 +67,11 @@ final class News {
         return App.get().getSharedPreferences("dates", Context.MODE_PRIVATE);
     }
 
+    private static void apply(SharedPreferences.Editor changes) {
+        Session.publish(changes::apply);
+    }
+
     static void forget() {
-        account++;
         newest().edit().clear().apply();
         dates().edit().clear().apply();
         seen().edit().clear().apply();
@@ -105,34 +107,36 @@ final class News {
         return json(seen(), purchase).optLong("at");
     }
 
-    private static synchronized void remember(String purchase, Collection<String> keys) {
+    /** heard: the keys include its audio, which versions before 0.1 didn't notice. */
+    private static synchronized void remember(String purchase, Collection<String> keys, boolean heard) {
         Set<String> known = new HashSet<>(keys);
-        JSONArray before = json(seen(), purchase).optJSONArray("known");
+        JSONObject last = json(seen(), purchase);
+        JSONArray before = last.optJSONArray("known");
         for (int i = 0; before != null && i < before.length(); i++) known.add(before.optString(i));
         try {
-            seen().edit().putString(purchase, new JSONObject().put("at", System.currentTimeMillis())
-                    .put("known", new JSONArray(known)).toString()).apply();
+            apply(seen().edit().putString(purchase, new JSONObject().put("at", System.currentTimeMillis())
+                    .put("known", new JSONArray(known)).put("audio", heard || last.optBoolean("audio")).toString()));
         } catch (JSONException ignored) {
         }
     }
 
     private static synchronized boolean add(Parse.Product p, String link, Content.Entry from, String token, Video v, long time) {
         if (fresh().contains(v.id) || Store.watchedAt(v) > 0) return false;
-        fresh().edit().putString(v.id, describe(p, link, from == null ? p.url : from.url, token, v, time)).apply();
+        apply(fresh().edit().putString(v.id, describe(p, link, from == null ? p.url : from.url, token, v, time)));
         return true;
     }
 
     private static String describe(Parse.Product p, String link, String url, String token, Video v, long time) {
         try {
             return new JSONObject().put("purchase", p.id).put("link", link).put("url", url).put("product", p.title)
-                    .put("thumb", Stills.of(token, v)).put("title", v.title).put("time", time).put("length", v.durationSec).toString();
+                    .put("thumb", Stills.of(token, v, p.thumb)).put("title", v.title).put("audio", v.audio).put("time", time).put("length", v.durationSec).toString();
         } catch (JSONException e) {
             return "{}";
         }
     }
 
     /** Finds out when a purchase's videos were uploaded, and those in its latest updates. Returns how many it dated. */
-    private static int date(Parse.Product p, Content c, int most) throws IOException {
+    private static int date(Parse.Product p, Content c, int most, Scan scan) throws IOException {
         int done = date(p, "", p.url, c, most);
         List<Content.Entry> posts = new ArrayList<>();
         for (Content.Entry e : c.entries) if (e.type == Content.LINK && e.time > 0) posts.add(e);
@@ -146,13 +150,14 @@ final class News {
                 break;
             }
             try {
-                Content inside = Gumroad.content(e.url, e.title);
+                Content inside = scan.read(e);
                 done += date(p, k, e.url, inside, most - done);
-            } catch (Gumroad.Unavailable | Http.HttpError none) {
-                dates().edit().putLong("in:" + k, 0).apply();
+                if (!dates().contains("in:" + k)) all = false;
+            } catch (Http.HttpError | Gumroad.Unreadable later) {
+                all = false;
             }
         }
-        if (all && dated(c)) dates().edit().putLong("in:" + p.id, 0).apply();
+        if (all && dated(c)) apply(dates().edit().putLong("in:" + p.id, 0));
         return done;
     }
 
@@ -162,16 +167,21 @@ final class News {
     }
 
     private static int date(Parse.Product p, String link, String url, Content c, int most) throws IOException {
-        int who = account;
         Map<Video, Future<Long>> asked = new LinkedHashMap<>();
         ExecutorService pool = Executors.newFixedThreadPool(4);
-        int done = 0;
+        int done = 0, failed = 0;
         try {
             for (Video v : c.videos()) {
                 if (newest().contains(v.id) && !json(newest(), v.id).has("length")) // kept by an older version
-                    newest().edit().putString(v.id, describe(p, link, url, c.token, v, dates().getLong(v.id, 0))).apply();
+                    apply(newest().edit().putString(v.id, describe(p, link, url, c.token, v, dates().getLong(v.id, 0))));
                 if (dates().contains(v.id) || asked.size() >= most) continue;
-                String file = Gumroad.file(c.token, v.id);
+                String file;
+                try {
+                    file = Gumroad.file(c, v);
+                } catch (Gumroad.Unavailable | Http.HttpError | Gumroad.Unreadable later) { // asked again at the next check
+                    if (++failed == 3) break; // it's the purchase, not the video
+                    continue;
+                }
                 asked.put(v, pool.submit(() -> file.isEmpty() ? 0L : Http.uploaded(file)));
             }
             for (Map.Entry<Video, Future<Long>> e : asked.entrySet()) {
@@ -184,50 +194,56 @@ final class News {
                 } catch (InterruptedException stop) {
                     throw new IOException(stop);
                 }
-                if (who != account) return done;
-                dates().edit().putLong(v.id, at).apply();
-                if (at > 0) newest().edit().putString(v.id, describe(p, link, url, c.token, v, at)).apply();
+                if (!Session.current().valid()) return done;
+                apply(dates().edit().putLong(v.id, at));
+                if (at > 0) apply(newest().edit().putString(v.id, describe(p, link, url, c.token, v, at)));
                 done++;
             }
         } finally {
             pool.shutdownNow();
         }
-        if (!link.isEmpty() && dated(c)) dates().edit().putLong("in:" + link, 0).apply();
+        if (!link.isEmpty() && dated(c)) apply(dates().edit().putLong("in:" + link, 0));
         return done;
     }
 
     /** Compares a purchase with what was in it last time. Returns how many videos are new. Call off the main thread. */
-    static int look(Parse.Product p, Content c) throws Gumroad.SignedOut {
+    static int look(Parse.Product p, Content c, Scan scan) throws Gumroad.SignedOut {
         if (p.id.isEmpty()) return 0;
-        int who = account, found = 0, opened = 0;
+        int found = 0, kinds = 0;
         Map<String, Content.Entry> now = keys(c.entries);
-        JSONArray before = json(seen(), p.id).optJSONArray("known");
+        JSONObject last = json(seen(), p.id);
+        JSONArray before = last.optJSONArray("known");
         if (before != null) {
-            Set<String> added = new java.util.LinkedHashSet<>(now.keySet());
-            for (int i = 0; i < before.length(); i++) added.remove(before.optString(i));
+            Set<String> added = Scan.additions(now, before);
             long time = System.currentTimeMillis();
             for (String k : added) {
                 Content.Entry e = now.get(k);
                 if (e.type == Content.VIDEO) {
-                    if (who == account && add(p, "", null, c.token, e.video, time++)) found++;
+                    if (e.video.audio && !last.optBoolean("audio")) continue; // it was there all along
+                    if (Session.current().valid() && add(p, "", null, c.token, e.video, time++)) {
+                        found++;
+                        kinds |= Filter.kind(e.video.audio);
+                    }
                     continue;
                 }
-                if (++opened > 10) break;
                 try {
-                    Content inside = Gumroad.content(e.url, e.title);
+                    Content inside = scan.read(e);
                     for (Video v : inside.videos())
-                        if (who == account && add(p, k, e, inside.token, v, time++)) found++;
+                        if (Session.current().valid() && add(p, k, e, inside.token, v, time++)) {
+                            found++;
+                            kinds |= Filter.kind(v.audio);
+                        }
                 } catch (Gumroad.SignedOut out) {
                     throw out;
-                } catch (Gumroad.Unavailable ignored) { // an update without files
                 } catch (IOException later) {
                     now.remove(k); // still unknown, so the next look tries it again
                 }
             }
         }
-        if (who != account) return 0;
-        remember(p.id, now.keySet());
-        if (found > 0) Store.setHasVideos(p.id, true);
+        if (!Session.current().valid()) return 0;
+        remember(p.id, now.keySet(), true);
+        int added = kinds;
+        if (added != 0) Session.publish(() -> Store.addKinds(p.id, added));
         return found;
     }
 
@@ -240,13 +256,14 @@ final class News {
             datedNow = 0;
         }
         try {
-            int who = account, found = 0, opened = 0, pages = 1;
-            boolean recent = true;
+            int found = 0, opened = 0, pages = 1;
+            boolean recent = true, complete = true;
             Set<String> library = new HashSet<>();
             List<Parse.Product> rest = new ArrayList<>();
             for (int n = 1; n <= pages; n++) {
                 Parse.Library lib = Gumroad.library(n, "recently_updated", "");
-                pages = Math.min(lib.pages, 60);
+                complete &= Scan.complete(lib, n);
+                pages = Math.min(lib.pages, Scan.PAGES);
                 int here = 0;
                 for (Parse.Product p : lib.products) {
                     library.add(p.id);
@@ -255,26 +272,43 @@ final class News {
                         continue;
                     }
                     if (dates().contains("in:" + p.id) && start - lookedAt(p.id) < (now ? 10_000 : EVERY)) continue;
-                    if (who != account || opened++ >= MOST) continue;
+                    if (!Session.current().valid() || opened++ >= MOST) continue;
                     here += open(p);
                 }
                 found += here;
                 if (here == 0) recent = false; // nothing new among these, so the older ones haven't changed either
             }
-            rest.sort((a, b) -> Long.compare(lookedAt(a.id), lookedAt(b.id)));
+            Map<String, Long> times = Scan.oldestFirst(rest, News::lookedAt);
             for (Parse.Product p : rest) {
-                if (who != account || opened >= MOST || start - lookedAt(p.id) < 7 * DAY) break;
+                if (!Session.current().valid() || opened >= MOST || start - times.get(p.id) < 7 * DAY) break;
                 opened++;
                 found += open(p);
             }
-            if (who != account) return 0;
-            for (SharedPreferences s : new SharedPreferences[]{fresh(), newest()}) // refunded or archived since
-                for (String id : s.getAll().keySet())
-                    if (!library.contains(json(s, id).optString("purchase"))) s.edit().remove(id).apply();
-            List<String> ids = new ArrayList<>(newest().getAll().keySet());
-            ids.sort((a, b) -> Long.compare(dates().getLong(b, 0), dates().getLong(a, 0)));
-            for (String id : ids.subList(Math.min(INDEX, ids.size()), ids.size())) newest().edit().remove(id).apply();
-            Store.prefs().edit().putLong(CHECKED, start).apply();
+            if (!Session.current().valid()) return 0;
+            for (SharedPreferences data : new SharedPreferences[]{fresh(), newest()}) {
+                Map<String, ?> snapshot = data.getAll();
+                Set<String> removed = Scan.removed(complete, library, snapshot);
+                if (data == newest()) {
+                    List<String> ids = new ArrayList<>(snapshot.keySet());
+                    ids.removeAll(removed);
+                    SharedPreferences uploads = dates();
+                    ids.sort((a, b) -> Long.compare(uploads.getLong(b, 0), uploads.getLong(a, 0)));
+                    Set<String> albums = new HashSet<>();
+                    int kept = 0;
+                    for (String id : ids) {
+                        Item i = item(id, json(data, id), false);
+                        if (kept < INDEX && first(i, albums)) kept++;
+                        else removed.add(id);
+                    }
+                }
+                if (!removed.isEmpty()) {
+                    SharedPreferences.Editor edit = data.edit();
+                    for (String id : removed) edit.remove(id);
+                    apply(edit);
+                    found += removed.size(); // A removal alone must also refresh the visible rows.
+                }
+            }
+            apply(Store.prefs().edit().putLong(CHECKED, start));
             return found + datedNow;
         } finally {
             synchronized (News.class) {
@@ -284,17 +318,17 @@ final class News {
     }
 
     private static int open(Parse.Product p) throws IOException {
+        int found = 0;
         try {
             Content c = Gumroad.content(p.url, p.title);
-            int found = look(p, c);
-            if (datedNow < DATES) datedNow += date(p, c, DATES - datedNow);
-            return found;
+            Scan scan = new Scan(Gumroad::content);
+            found = look(p, c, scan);
+            if (datedNow < DATES) datedNow += date(p, c, DATES - datedNow, scan);
         } catch (Gumroad.Unavailable e) {
-            if (json(seen(), p.id).has("known")) remember(p.id, new ArrayList<>()); // don't ask again straight away
-            return 0;
-        } catch (Http.HttpError e) {
-            return 0;
+            if (json(seen(), p.id).has("known")) remember(p.id, new ArrayList<>(), false); // don't ask again straight away
+        } catch (Http.HttpError | Gumroad.Unreadable later) {
         }
+        return found;
     }
 
     private static boolean current(String id, JSONObject o) {
@@ -327,7 +361,7 @@ final class News {
     }
 
     /** The newest videos that aren't finished. One that was just added counts as new from then, however old its file is. */
-    static List<Item> list(int max) {
+    static List<Item> list(int max, Filter filter) {
         Map<String, Item> all = new LinkedHashMap<>();
         for (String id : newest().getAll().keySet()) all.put(id, item(id, json(newest(), id), false));
         for (String id : fresh().getAll().keySet()) {
@@ -344,10 +378,17 @@ final class News {
         List<Item> out = new ArrayList<>();
         for (Item i : all.values()) {
             Store.Watched w = Store.get(i.video);
-            if (w == null || !Parse.finished(w.pos, w.duration)) out.add(i);
+            if (filter.shows(i.audio) && (w == null || !Parse.finished(w.pos, w.duration))) out.add(i);
         }
         out.sort((a, b) -> Long.compare(b.time, a.time));
+        Set<String> albums = new HashSet<>();
+        out.removeIf(i -> !first(i, albums));
         return out.size() > max ? new ArrayList<>(out.subList(0, max)) : out;
+    }
+
+    /** A purchase's audio takes one place among the newest, or an album would fill the row. */
+    private static boolean first(Item i, Set<String> albums) {
+        return !i.audio || albums.add(i.purchase);
     }
 
     private static Item item(String id, JSONObject o, boolean isNew) {
@@ -361,6 +402,7 @@ final class News {
         i.thumb = o.optString("thumb");
         i.title = o.optString("title");
         i.length = o.optLong("length");
+        i.audio = o.optBoolean("audio");
         return i;
     }
 

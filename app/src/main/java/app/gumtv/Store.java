@@ -8,6 +8,7 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
 
 /** Settings, and where each video was left on this TV. */
@@ -19,6 +20,11 @@ final class Store {
     static final class Watched {
         String fileId = "", token = "", product = "", title = "", thumb = "";
         long pos, duration, time;
+        boolean audio;
+
+        boolean unchanged(long position, long length) {
+            return pos == position && duration == length;
+        }
     }
 
     static SharedPreferences prefs() {
@@ -29,17 +35,65 @@ final class Store {
         return App.get().getSharedPreferences("watched", Context.MODE_PRIVATE);
     }
 
-    static void save(Watched w) {
+    // Guarded by Store.class. Entries are replaced, never mutated, after publication.
+    static final class History {
+        final Map<String, Watched> files = new HashMap<>();
+        final List<Watched> recent = new ArrayList<>();
+
+        History(Map<String, ?> entries) {
+            for (Map.Entry<String, ?> e : entries.entrySet()) {
+                Watched w = read(e.getKey(), e.getValue());
+                if (w != null) files.put(w.fileId, w);
+            }
+            recent.addAll(files.values());
+            recent.sort((a, b) -> Long.compare(b.time, a.time));
+        }
+
+        void update(Watched w) {
+            Watched old = files.put(w.fileId, w);
+            if (old != null) recent.remove(old);
+            int i = 0;
+            while (i < recent.size() && recent.get(i).time > w.time) i++;
+            recent.add(i, w);
+        }
+
+        void trim(SharedPreferences.Editor ed) {
+            while (recent.size() > KEEP) {
+                String id = recent.remove(recent.size() - 1).fileId;
+                files.remove(id);
+                ed.remove(id);
+            }
+        }
+    }
+
+    private static History history;
+
+    private static History history() {
+        if (history == null) {
+            history = new History(watched().getAll());
+            if (history.recent.size() > KEEP) {
+                SharedPreferences.Editor ed = watched().edit();
+                history.trim(ed);
+                ed.apply();
+            }
+        }
+        return history;
+    }
+
+    static synchronized void save(Watched w) {
         try {
-            watched().edit().putString(w.fileId, new JSONObject()
+            SharedPreferences.Editor ed = watched().edit().putString(w.fileId, new JSONObject()
                     .put("token", w.token).put("product", w.product).put("title", w.title).put("thumb", w.thumb)
-                    .put("pos", w.pos).put("duration", w.duration).put("time", w.time).toString()).apply();
+                    .put("pos", w.pos).put("duration", w.duration).put("time", w.time).put("audio", w.audio).toString());
+            history().update(w);
+            history.trim(ed);
+            ed.apply();
         } catch (JSONException ignored) {
         }
     }
 
-    static Watched get(String fileId) {
-        return read(fileId, watched().getString(fileId, null));
+    static synchronized Watched get(String fileId) {
+        return history().files.get(fileId);
     }
 
     private static Watched read(String id, Object json) {
@@ -55,6 +109,7 @@ final class Store {
             w.pos = o.optLong("pos");
             w.duration = o.optLong("duration");
             w.time = o.optLong("time");
+            w.audio = o.optBoolean("audio");
             return w;
         } catch (JSONException e) {
             return null;
@@ -62,23 +117,16 @@ final class Store {
     }
 
     /** Unfinished videos, newest first, one per purchase. */
-    static List<Watched> continueWatching(int max) {
-        List<Watched> all = new ArrayList<>();
-        for (Map.Entry<String, ?> e : watched().getAll().entrySet()) {
-            Watched w = read(e.getKey(), e.getValue());
-            if (w != null) all.add(w);
-        }
-        all.sort((a, b) -> Long.compare(b.time, a.time));
-        if (all.size() > KEEP) {
-            SharedPreferences.Editor ed = watched().edit();
-            for (Watched w : all.subList(KEEP, all.size())) ed.remove(w.fileId);
-            ed.apply();
-        }
+    static synchronized List<Watched> continueWatching(int max, Filter filter) {
+        return continueWatching(history().recent, max, filter);
+    }
+
+    static List<Watched> continueWatching(List<Watched> all, int max, Filter filter) {
         List<Watched> out = new ArrayList<>();
         java.util.Set<String> seen = new java.util.HashSet<>();
         for (Watched w : all) {
             if (out.size() >= max) break;
-            if (Parse.finished(w.pos, w.duration) || w.token.isEmpty() || !seen.add(w.token)) continue;
+            if (!filter.shows(w.audio) || Parse.finished(w.pos, w.duration) || w.token.isEmpty() || !seen.add(w.token)) continue;
             out.add(w);
         }
         return out;
@@ -90,36 +138,65 @@ final class Store {
         return w != null && w.time >= v.remoteTime ? w.pos : v.remotePosSec;
     }
 
+    static long duration(Video v) {
+        return duration(v, get(v.id));
+    }
+
+    static long duration(Video v, Watched local) {
+        return v.durationSec > 0 || local == null ? v.durationSec : local.duration;
+    }
+
     static long watchedAt(Video v) {
         Watched w = get(v.id);
         return Math.max(w == null ? 0 : w.time, v.remoteTime);
     }
 
-    /** Purchases looked into already: 0 when they have videos, else when they were found to have none. */
+    /** Purchases, and updates by News.key, looked into already: the kinds in them, or when they were found to have nothing. */
     private static SharedPreferences checked() {
         return App.get().getSharedPreferences("has_videos", Context.MODE_PRIVATE);
     }
 
-    /** Null when it isn't known, or "no" is a week old: creators add things. */
-    static Boolean hasVideos(String purchaseId) {
-        long none = checked().getLong(purchaseId, -1);
-        if (none == 0) return true;
-        return none > System.currentTimeMillis() - 7L * 24 * 3600 * 1000 ? false : null;
+    private static boolean kinds(long noted) {
+        return noted > 0 && noted <= (Filter.BOTH.kinds | Filter.LOOKED);
     }
 
-    static void setHasVideos(String purchaseId, boolean yes) {
-        checked().edit().putLong(purchaseId, yes ? 0 : System.currentTimeMillis()).apply();
+    /** The kinds known to be in one, with Filter.LOOKED when that's all. "Nothing" is asked again after a week: creators add things. */
+    static int kinds(String id) {
+        long noted = checked().getLong(id, 0); // 0.0.3 wrote 0 for "has videos", without looking for audio
+        if (kinds(noted)) return (int) noted;
+        return noted > System.currentTimeMillis() - 7L * 24 * 3600 * 1000 ? Filter.LOOKED : 0;
     }
 
-    /** Refresh looks again into purchases that had no videos. */
-    static void recheckVideos() {
+    static synchronized void addKinds(String id, int found) {
+        int before = kinds(id), now = before | found;
+        if (now != before) checked().edit().putLong(id, now == Filter.LOOKED ? System.currentTimeMillis() : now).apply();
+    }
+
+    /** Versions before audio noted purchases that only have audio as having nothing: once, those are looked into again. */
+    static void upgrade() {
+        if (prefs().getBoolean("audio", false)) return;
+        recheckVideos();
+        prefs().edit().putBoolean("audio", true).apply();
+    }
+
+    /** Refresh looks again for kinds that purchases didn't have. */
+    static synchronized void recheckVideos() {
         SharedPreferences.Editor e = checked().edit();
-        for (Map.Entry<String, ?> x : checked().getAll().entrySet()) if (!Long.valueOf(0).equals(x.getValue())) e.remove(x.getKey());
+        for (Map.Entry<String, ?> x : checked().getAll().entrySet()) {
+            long noted = (Long) x.getValue();
+            if (!kinds(noted)) e.remove(x.getKey());
+            else if (noted > Filter.LOOKED && noted != (Filter.BOTH.kinds | Filter.LOOKED)) e.putLong(x.getKey(), noted & ~Filter.LOOKED);
+        }
         e.apply();
     }
 
     static void signOut() {
-        watched().edit().clear().apply();
+        Session.invalidate();
+        ImageLoader.forget();
+        synchronized (Store.class) {
+            history = null;
+            watched().edit().clear().apply();
+        }
         checked().edit().clear().apply();
         Gumroad.forget();
         News.forget();

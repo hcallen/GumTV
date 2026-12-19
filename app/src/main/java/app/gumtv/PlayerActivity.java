@@ -3,6 +3,7 @@ package app.gumtv;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.drawable.BitmapDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -35,6 +36,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.source.MergingMediaSource;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
+import androidx.media3.extractor.DefaultExtractorsFactory;
 import androidx.media3.extractor.Extractor;
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory;
 import androidx.media3.extractor.text.SubtitleExtractor;
@@ -44,10 +46,13 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** Plays a purchase's videos one after another, remembering where you stopped. */
-@UnstableApi
+/** Plays a purchase's videos and audio one after another, remembering where you stopped. */
+@androidx.annotation.OptIn(markerClass = UnstableApi.class)
 public class PlayerActivity extends Activity {
     private static final long SAVE_EVERY_MS = 10_000;
+    private static final int CONTROLS_MS = 4000;
+    private static final java.util.concurrent.Executor uploads = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private Store.Watched lastSaved;
     private final Handler main = new Handler(Looper.getMainLooper());
     private ExoPlayer player;
     private DataSource.Factory data;
@@ -55,7 +60,9 @@ public class PlayerActivity extends Activity {
     private TextView titleView, hint;
     private Ui.Status status;
     private String token, fileId, product, thumb;
+    private volatile Content content;
     private List<Video> videos = new ArrayList<>();
+    private boolean audio, coverAsked;
     private int index = -1;
     private Gumroad.Watch watch;
     /** 0: best stream with captions, 1: without captions, 2: the original file. */
@@ -103,7 +110,7 @@ public class PlayerActivity extends Activity {
         view = new PlayerView(this);
         view.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
         view.setShowSubtitleButton(true);
-        view.setControllerShowTimeoutMs(4000);
+        view.setControllerShowTimeoutMs(CONTROLS_MS);
         view.setControllerAutoShow(false);
         root.addView(view, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
 
@@ -137,13 +144,13 @@ public class PlayerActivity extends Activity {
             return cookies == null ? spec : spec.withAdditionalHeaders(Collections.singletonMap("Cookie", cookies));
         });
         player = new ExoPlayer.Builder(this)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(this).setDataSourceFactory(data))
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(this, new DefaultExtractorsFactory()
+                        .setConstantBitrateSeekingEnabled(true)).setDataSourceFactory(data))
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
                 .setHandleAudioBecomingNoisy(true)
                 .setSeekBackIncrementMs(10_000)
                 .setSeekForwardIncrementMs(10_000)
                 .build();
-        player.setPlaybackParameters(new PlaybackParameters(Store.prefs().getFloat("speed", 1f)));
         player.addListener(new Player.Listener() {
             @Override
             public void onPlaybackStateChanged(int state) {
@@ -162,7 +169,7 @@ public class PlayerActivity extends Activity {
 
             @Override
             public void onPlaybackParametersChanged(PlaybackParameters p) {
-                Store.prefs().edit().putFloat("speed", p.speed).apply();
+                Store.prefs().edit().putFloat(speed(), p.speed).apply();
             }
 
             @Override
@@ -171,7 +178,7 @@ public class PlayerActivity extends Activity {
                     attempt++;
                     load();
                 } else {
-                    failed("This video can't be played", e.getErrorCodeName().replace("ERROR_CODE_", "").replace('_', ' ').toLowerCase(java.util.Locale.US));
+                    failed("This can't be played", e.getErrorCodeName().replace("ERROR_CODE_", "").replace('_', ' ').toLowerCase(java.util.Locale.US));
                 }
             }
         });
@@ -213,6 +220,7 @@ public class PlayerActivity extends Activity {
     };
 
     private void play(String id) {
+        lastSaved = null;
         fileId = id;
         attempt = 0;
         load();
@@ -227,17 +235,20 @@ public class PlayerActivity extends Activity {
         player.clearMediaItems();
         status.loading();
         App.run(this, () -> {
-            if (videos.isEmpty()) videos = Gumroad.cached(token, product).videos();
-            return Gumroad.watch(token, id);
+            if (content == null) content = Gumroad.cached(token, product);
+            return Gumroad.watch(content, id);
         }, (w, err) -> {
             if (r != request || player == null) return;
             if (err != null) {
-                failed("Can't play this video", App.explain(err));
+                failed("Can't play this", App.explain(err));
                 return;
             }
             watch = w;
+            videos = content.playlist(id, Filter.now());
             index = Content.indexOf(videos, id);
             titleView.setText(index >= 0 ? videos.get(index).title : product);
+            boolean before = audio;
+            audio(index >= 0 && videos.get(index).audio);
             Parse.Stream s = w.stream;
             boolean hls = !s.hls.isEmpty() && (attempt < 2 || s.file.isEmpty());
             Uri base = Uri.parse(Gumroad.BASE);
@@ -248,7 +259,7 @@ public class PlayerActivity extends Activity {
                 captions.add(new MediaItem.SubtitleConfiguration.Builder(Uri.parse(absolute(base, t[0])))
                         .setMimeType(MimeTypes.TEXT_VTT).setLabel(t[1].isEmpty() ? "Captions" : t[1]).build());
             long pos = index >= 0 ? Store.position(videos.get(index)) : 0;
-            long length = index >= 0 ? videos.get(index).durationSec : 0;
+            long length = index >= 0 ? Store.duration(videos.get(index)) : 0;
             if (index < 0) {
                 Store.Watched local = Store.get(id);
                 if (local != null) {
@@ -262,7 +273,31 @@ public class PlayerActivity extends Activity {
             if (pos > 0) say("Continuing from " + Parse.clock(pos), 3500);
             player.prepare();
             player.play();
-            view.requestFocus();
+            if (!audio) view.requestFocus();
+            else if (!before) view.findViewById(androidx.media3.ui.R.id.exo_play_pause).requestFocus(); // from then on it stays where it's put
+        });
+    }
+
+    /** Music shouldn't play at the speed chosen for a course. */
+    private String speed() {
+        return audio ? "speed_audio" : "speed";
+    }
+
+    /** Audio has nothing to watch, so its cover and the controls stay on the screen. */
+    private void audio(boolean now) {
+        audio = now;
+        player.setPlaybackParameters(new PlaybackParameters(Store.prefs().getFloat(speed(), 1f)));
+        int timeout = now ? 0 : CONTROLS_MS;
+        if (view.getControllerShowTimeoutMs() != timeout) {
+            view.setControllerShowTimeoutMs(timeout);
+            if (!now) view.hideController();
+        }
+        if (!now) return;
+        view.showController();
+        if (coverAsked || thumb == null || thumb.isEmpty()) return;
+        coverAsked = true;
+        App.run(this, () -> ImageLoader.read(thumb, Ui.dp(this, 400)), (cover, err) -> {
+            if (cover != null) view.setDefaultArtwork(new BitmapDrawable(getResources(), cover));
         });
     }
 
@@ -301,6 +336,7 @@ public class PlayerActivity extends Activity {
         long pos = player.getPlaybackState() == Player.STATE_ENDED ? duration : player.getCurrentPosition() / 1000;
         if (pos < 3) return;
         final long at = Parse.finished(pos, duration) ? duration : pos;
+        if (lastSaved != null && lastSaved.unchanged(at, duration)) return;
         Store.Watched w = new Store.Watched();
         w.fileId = fileId;
         w.token = token;
@@ -309,16 +345,19 @@ public class PlayerActivity extends Activity {
         w.thumb = index >= 0 && !videos.get(index).thumb.isEmpty() ? videos.get(index).thumb : thumb;
         w.pos = at;
         w.duration = duration;
+        w.audio = audio;
         w.time = System.currentTimeMillis();
         Store.save(w);
+        lastSaved = w;
         final Gumroad.Watch current = watch;
-        final String id = fileId;
-        App.background(() -> {
+        uploads.execute(Session.bind(() -> {
+            // A newer save or sign-out supersedes queued work.
+            if (Store.get(w.fileId) != w) return;
             try {
-                Gumroad.savePosition(current, id, at);
+                Gumroad.savePosition(current, w.fileId, at, w.time);
             } catch (Exception ignored) { // it's kept on this TV either way
             }
-        });
+        }));
     }
 
     private void skipTo(int i) {
@@ -349,7 +388,7 @@ public class PlayerActivity extends Activity {
         int k = e.getKeyCode();
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
         if (player == null || status.getVisibility() == View.VISIBLE) return super.dispatchKeyEvent(e);
-        if (k == KeyEvent.KEYCODE_BACK && view.isControllerFullyVisible()) {
+        if (k == KeyEvent.KEYCODE_BACK && !audio && view.isControllerFullyVisible()) {
             if (!down) view.hideController();
             return true;
         }
@@ -370,10 +409,23 @@ public class PlayerActivity extends Activity {
         return super.dispatchKeyEvent(e) || view.dispatchKeyEvent(e);
     }
 
-    /** Points the controller's next and previous buttons at the purchase's videos. */
+    /**
+     * What the controls are told. They redraw the time every second, even while it stands still, unless the player is
+     * idle; and from idle their play button prepares the player, which does nothing to one that's ready, and plays.
+     */
+    static int shownState(int state, boolean play) {
+        return state == Player.STATE_READY && !play ? Player.STATE_IDLE : state;
+    }
+
+    /** Points the controller's next and previous buttons at the purchase's other files. */
     private final class Skipping extends ForwardingPlayer {
         Skipping(Player p) {
             super(p);
+        }
+
+        @Override
+        public int getPlaybackState() {
+            return shownState(super.getPlaybackState(), getPlayWhenReady());
         }
 
         @Override

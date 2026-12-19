@@ -2,6 +2,7 @@ package app.gumtv;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.ToIntFunction;
 
 /** What a purchase contains, in the order and folders its creator arranged it. */
 final class Content {
@@ -47,6 +48,8 @@ final class Content {
     String token = "";
     String title = "";
     String seller = "";
+    /** For saving the place in audio; a video's watch page has its own. */
+    String redirectId = "", purchaseId = "", csrf = "";
     final List<Entry> entries = new ArrayList<>();
 
     /** Every video in every folder: the order they play in. */
@@ -63,10 +66,58 @@ final class Content {
         return out;
     }
 
+    /**
+     * The entries with what a filter shows, without the folders and headings that leaves empty. An update stays until
+     * known, which gives the kinds noted for its News.key, says it has none.
+     */
+    static List<Entry> shown(List<Entry> entries, Filter filter, ToIntFunction<String> known) {
+        if (filter == Filter.ALL || filter == Filter.BOTH) return entries; // there's nothing else in them
+        List<Entry> out = new ArrayList<>();
+        Entry heading = null;
+        for (Entry e : entries) {
+            if (e.type == HEADER) {
+                heading = e;
+                continue;
+            }
+            Entry keep = e;
+            if (e.type == FOLDER) {
+                List<Entry> inside = shown(e.inside, filter, known);
+                keep = inside.isEmpty() ? null : Entry.folder(e.title, inside);
+            } else if (e.type == VIDEO ? !filter.shows(e.video.audio) : Boolean.FALSE.equals(filter.in(known.applyAsInt(News.key(e.url))))) {
+                keep = null;
+            }
+            if (keep == null) continue;
+            if (heading != null) out.add(heading);
+            heading = null;
+            out.add(keep);
+        }
+        return out;
+    }
+
+    /** What plays one after another, starting from a file: those the filter shows, or all when it hides that one. */
+    List<Video> playlist(String id, Filter filter) {
+        List<Video> all = videos(), shown = new ArrayList<>();
+        for (Video v : all) if (filter.shows(v.audio)) shown.add(v);
+        return indexOf(shown, id) >= 0 ? shown : all;
+    }
+
     /** What to list for a folder: one that holds nothing but another folder goes straight to that one's contents. */
     static List<Entry> listing(List<Entry> entries) {
         while (entries.size() == 1 && entries.get(0).type == FOLDER) entries = entries.get(0).inside;
         return entries;
+    }
+
+    /** The folders with these names, each inside the one before, as far as they're still there. */
+    static List<Entry> reopen(List<Entry> entries, List<Entry> before) {
+        List<Entry> path = new ArrayList<>();
+        for (Entry old : before) {
+            Entry found = null;
+            for (Entry e : listing(entries)) if (found == null && e.type == FOLDER && e.title.equals(old.title)) found = e;
+            if (found == null) break;
+            path.add(found);
+            entries = found.inside;
+        }
+        return path;
     }
 
     static int indexOf(List<Video> videos, String id) {

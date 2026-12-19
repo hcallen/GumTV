@@ -51,7 +51,7 @@ final class Http {
             try {
                 c.setUseCaches(false);
                 c.setRequestProperty("Accept", "text/html,application/xhtml+xml");
-                String cookies = jar.getCookie(url.toString());
+                String cookies = cookies(jar, url);
                 if (cookies != null) c.setRequestProperty("Cookie", cookies);
                 int code = c.getResponseCode();
                 keepCookies(c, url, jar);
@@ -83,7 +83,7 @@ final class Http {
             c.setRequestProperty("Accept", "application/json");
             c.setRequestProperty("Content-Type", "application/json");
             c.setRequestProperty("X-CSRF-Token", csrf);
-            String cookies = jar.getCookie(address);
+            String cookies = cookies(jar, url);
             if (cookies != null) c.setRequestProperty("Cookie", cookies);
             try (OutputStream out = c.getOutputStream()) {
                 out.write(json.getBytes(StandardCharsets.UTF_8));
@@ -97,10 +97,16 @@ final class Http {
         }
     }
 
+    private static String cookies(CookieManager jar, URL url) throws IOException {
+        String value = jar.getCookie(url.toString());
+        if (!Session.current().valid()) throw new Gumroad.SignedOut();
+        return value;
+    }
+
     private static void keepCookies(HttpURLConnection c, URL url, CookieManager jar) {
         for (Map.Entry<String, List<String>> h : c.getHeaderFields().entrySet())
             if ("Set-Cookie".equalsIgnoreCase(h.getKey()))
-                for (String v : h.getValue()) jar.setCookie(url.toString(), v);
+                for (String v : h.getValue()) Session.publish(() -> jar.setCookie(url.toString(), v));
     }
 
     /** A picture, from the disk cache when its server allows. Never sends cookies. */
@@ -125,11 +131,8 @@ final class Http {
 
     /** When a file was uploaded (epoch ms), or 0 when its server doesn't say. Fetches two bytes of it. */
     static long uploaded(String address) throws IOException {
-        HttpURLConnection c = connect(new URL(address));
+        HttpURLConnection c = peek(address);
         try {
-            c.setUseCaches(false);
-            c.setInstanceFollowRedirects(true);
-            c.setRequestProperty("Range", "bytes=0-1");
             if (c.getResponseCode() >= 400) throw new HttpError(c.getResponseCode());
             return c.getLastModified();
         } finally {
@@ -139,18 +142,23 @@ final class Http {
 
     /** Whether a file can be fetched: the system's frame reader retries a missing one for many seconds. */
     static boolean reachable(String address) throws IOException {
-        HttpURLConnection c = connect(new URL(address));
+        HttpURLConnection c = peek(address);
         try {
-            c.setUseCaches(false);
-            c.setInstanceFollowRedirects(true);
-            c.setRequestProperty("Range", "bytes=0-1");
             return c.getResponseCode() < 400;
         } finally {
             c.disconnect();
         }
     }
 
-    private static byte[] read(InputStream in, int max) throws IOException {
+    private static HttpURLConnection peek(String address) throws IOException {
+        HttpURLConnection c = connect(new URL(address));
+        c.setUseCaches(false);
+        c.setInstanceFollowRedirects(true);
+        c.setRequestProperty("Range", "bytes=0-1");
+        return c;
+    }
+
+    static byte[] read(InputStream in, int max) throws IOException {
         try (InputStream s = in) {
             ByteArrayOutputStream out = new ByteArrayOutputStream(16384);
             byte[] buf = new byte[16384];

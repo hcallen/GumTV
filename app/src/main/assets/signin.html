@@ -33,7 +33,7 @@
     <button>Sign in</button>
   </form>
   <form id="code" hidden>
-    <label>Code<input id="token" type="text" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" required></label>
+    <label>Code<input id="token" type="text" autocomplete="one-time-code" autocapitalize="none" required></label>
     <button>Continue</button>
     <button type="button" class="plain" id="restart">Use a different account</button>
   </form>
@@ -101,15 +101,18 @@ function seal(text, secret) {
 }
 /*end*/
 
-let step = '', waiting = 0, finished = false;
+let step = '', waiting = 0, finished = false, shown = '';
 function show(s) {
+  const busy = s.busy || Date.now() < waiting, now = JSON.stringify([s, busy]);
+  if (now === shown) return;
+  shown = now;
   if (s.step !== step) {
     step = s.step;
     $('login').hidden = step !== 'login';
     $('code').hidden = step !== 'code';
     if (step === 'code') { $('token').value = ''; $('token').focus(); }
   }
-  const busy = s.busy || Date.now() < waiting;
+  $('token').inputMode = s.mode || 'text'; // a recovery code has letters
   document.querySelectorAll('button').forEach(b => b.disabled = busy);
   $('intro').textContent = step === 'done' ? "You're signed in. Your library is opening on the TV."
     : busy ? 'Signing in…' : step === 'login' ? 'Sign in with your Gumroad account. It opens on your TV.'
@@ -120,17 +123,20 @@ function show(s) {
 }
 let misses = 0;
 async function poll() {
+  if (document.hidden) return document.addEventListener('visibilitychange', poll, { once: true });
+  const limit = new AbortController(), timer = setTimeout(() => limit.abort(), 5000);
   try {
-    show(await (await fetch('/state', { cache: 'no-store' })).json());
+    show(await (await fetch('/state', { cache: 'no-store', signal: limit.signal })).json());
     misses = 0;
   } catch (e) {
     if (!finished && ++misses > 3) {
       $('intro').textContent = "Can't reach your TV. Open the sign-in screen in GumTV again, then reload this page.";
       $('login').hidden = $('code').hidden = true;
-      step = '';
+      step = shown = '';
     }
   }
-  if (!finished) setTimeout(poll, 800);
+  clearTimeout(timer);
+  if (!finished) setTimeout(poll, misses > 3 ? 5000 : 800);
 }
 async function send(what) {
   const secret = BigInt('0x' + hex(crypto.getRandomValues(new Uint8Array(32))));

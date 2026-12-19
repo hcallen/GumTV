@@ -10,7 +10,9 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.webkit.CookieManager;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -27,6 +29,8 @@ public class LoginActivity extends Activity {
     private static final String LOGIN = "/login?next=%2Flibrary";
     private final Handler main = new Handler(Looper.getMainLooper());
     private SignInServer server;
+    private LinearLayout root;
+    private View phone;
     private WebView web;
     private PagePointer pointer;
     private boolean done;
@@ -35,10 +39,8 @@ public class LoginActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        LinearLayout root = new LinearLayout(this);
-        root.setBackgroundColor(Ui.BG);
-        server = SignInServer.start(this::onPhone);
-        if (server != null) root.addView(phonePanel(), new LinearLayout.LayoutParams(Ui.dp(this, 330), Ui.MATCH));
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); // the typing is done on the phone
+        root = new LinearLayout(this);
 
         FrameLayout frame = new FrameLayout(this);
         web = new WebView(this);
@@ -63,15 +65,45 @@ public class LoginActivity extends Activity {
             public void onPageFinished(WebView v, String url) {
                 if (!check(url)) toForm(8);
             }
+
+            /** Android ends the whole app otherwise. */
+            @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail why) {
+                finish();
+                return true;
+            }
         });
         frame.addView(web, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
         pointer = new PagePointer(this, web);
         frame.addView(pointer, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
         root.addView(frame, new LinearLayout.LayoutParams(0, Ui.MATCH, 1));
         setContentView(root);
-        web.loadUrl(Gumroad.BASE + LOGIN);
         root.post(pointer::centre);
-        main.postDelayed(watch, 1000);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (done) return;
+        server = SignInServer.start(this::onPhone);
+        if (server != null) {
+            phone = phonePanel();
+            root.addView(phone, 0, new LinearLayout.LayoutParams(Ui.dp(this, 330), Ui.MATCH));
+            watch.visible(true);
+        }
+        // Only now: loaded before the panel is in place, the page focuses its first field and its cursor blinks for good.
+        if (web.getUrl() == null) web.loadUrl(Gumroad.BASE + LOGIN);
+    }
+
+    @Override
+    protected void onStop() {
+        watch.visible(false);
+        if (server != null) {
+            server.stop(done ? 5000 : 0);
+            server = null;
+            root.removeView(phone);
+        }
+        super.onStop();
     }
 
     private View phonePanel() {
@@ -100,23 +132,21 @@ public class LoginActivity extends Activity {
     }
 
     /** Tells the phone which step Gumroad's page is on. */
-    private final Runnable watch = new Runnable() {
-        @Override
-        public void run() {
-            if (done || server == null) return;
-            web.evaluateJavascript("(function(){var q=function(s){return document.querySelector(s)},b=q('form button[type=submit]'),"
-                    + "a=q('form [role=alert]'),h=q('h3'),two=location.pathname.indexOf('/two-factor')===0;"
-                    + "return {step:two&&q('form input')?'code':q('input[type=email]')&&location.pathname.indexOf('login')>0?'login':'loading',"
-                    + "busy:!!(b&&b.disabled),error:a?a.textContent:'',hint:two&&h?h.textContent:''}})()", v -> {
-                if (!done && v != null && v.startsWith("{")) server.state(v);
-            });
-            main.postDelayed(this, 500);
-        }
-    };
+    private final VisibleTask watch = new VisibleTask(task -> main.postDelayed(task, 500), main::removeCallbacks, () -> {
+        if (!server.phone()) return;
+        web.evaluateJavascript("(function(){var q=function(s){return document.querySelector(s)},b=q('form button[type=submit]'),"
+                + "a=q('form [role=alert]'),h=q('h3'),i=q('form input'),two=location.pathname.indexOf('/two-factor')===0;"
+                + "return {step:two&&i?'code':q('input[type=email]')&&location.pathname.indexOf('login')>0?'login':'loading',"
+                + "busy:!!(b&&b.disabled),error:a?a.textContent:'',mode:two&&i?i.inputMode:'',"
+                // Anyone on the network can read this, so not the address Gumroad says it wrote to.
+                + "hint:two&&h?h.textContent.replace(/\\S+@\\S+\\w/g,'your email'):''}})()", v -> {
+            if (!done && server != null && v != null && v.startsWith("{")) server.state(v);
+        });
+    });
 
     /** Fills in Gumroad's own form with what was typed on the phone. */
     private void onPhone(JSONObject m) {
-        if (done || isDestroyed()) return;
+        if (done || server == null) return;
         if (m.optBoolean("restart")) {
             web.loadUrl(Gumroad.BASE + LOGIN);
             return;
@@ -161,6 +191,7 @@ public class LoginActivity extends Activity {
         if (!host.equals(Uri.parse(Gumroad.BASE).getHost()) && !host.equals("app.gumroad.com")) return false;
         if (!path.startsWith("/library") && !path.startsWith("/dashboard")) return false;
         done = true;
+        watch.visible(false);
         CookieManager.getInstance().flush();
         if (server != null) server.state("{\"step\":\"done\"}");
         setResult(RESULT_OK);
@@ -183,7 +214,6 @@ public class LoginActivity extends Activity {
     @Override
     protected void onDestroy() {
         main.removeCallbacksAndMessages(null);
-        if (server != null) server.stop(done ? 5000 : 0);
         ((ViewGroup) web.getParent()).removeView(web);
         web.destroy();
         super.onDestroy();

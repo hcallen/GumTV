@@ -1,6 +1,5 @@
 package app.gumtv;
 
-import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Rect;
@@ -20,17 +19,28 @@ import androidx.recyclerview.widget.RecyclerView;
 import java.util.ArrayList;
 import java.util.List;
 
-/** One purchase: its videos, in the folders and pages its creator put them in. */
-public class ProductActivity extends Activity {
+/** One purchase: its videos and audio, in the folders and pages its creator put them in. */
+public class ProductActivity extends MenuActivity {
     private static final int COLUMNS = 3;
     private final ImageLoader images = new ImageLoader();
     private final Adapter adapter = new Adapter();
     private Content content = new Content();
+    /** What the filter shows of it. */
+    private List<Content.Entry> entries = new ArrayList<>();
+    private Filter filter = Filter.now();
+    private boolean loaded;
+    private int request;
     /** The folders opened to get here, outermost first; empty at the top. */
     private final List<Content.Entry> path = new ArrayList<>();
     private List<Content.Entry> rows = new ArrayList<>();
     private TextView where;
-    private Video played;
+    private Video played, next;
+    private List<Video> videos;
+    private final java.util.Map<Content.Entry, List<Video>> folders = new java.util.IdentityHashMap<>();
+
+    private List<Video> inside(Content.Entry e) {
+        return folders.computeIfAbsent(e, key -> Content.videos(key.inside));
+    }
     private RecyclerView list;
     private GridLayoutManager layout;
     private LinearLayout head;
@@ -81,7 +91,7 @@ public class ProductActivity extends Activity {
         list.setItemAnimator(null);
         list.setClipToPadding(false);
         list.setClipChildren(false);
-        list.setPadding(Ui.dp(this, 42), Ui.dp(this, 28), Ui.dp(this, 42), Ui.dp(this, 34));
+        list.setPadding(Ui.dp(this, 16), Ui.dp(this, 28), Ui.dp(this, 16), Ui.dp(this, 34));
         list.setAdapter(adapter);
         root.addView(list, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
         FrameLayout below = new FrameLayout(this);
@@ -89,8 +99,55 @@ public class ProductActivity extends Activity {
         lp.topMargin = Ui.dp(this, 180);
         root.addView(below, lp);
         status = new Ui.Status(this, below);
-        setContentView(root);
+        setContentWithMenu(root);
         load();
+    }
+
+    @Override
+    void home() {
+        MainActivity.open(this, "", false);
+    }
+
+    @Override
+    void find(String what) {
+        MainActivity.open(this, what, false);
+    }
+
+    @Override
+    void sorted() {
+        home();
+    }
+
+    @Override
+    void filtered() {
+        filter = Filter.now();
+        if (loaded) show();
+        else if (side.isOpen()) toContent();
+    }
+
+    /** Just this purchase. */
+    @Override
+    void refresh() {
+        clearList();
+        load();
+    }
+
+    /** Leaves only the page's head, for a spinner or a message under it. */
+    private void clearList() {
+        int before = rows.size();
+        rows = new ArrayList<>();
+        if (before > 0) adapter.notifyItemRangeRemoved(1, before);
+        where.setVisibility(View.GONE);
+    }
+
+    @Override
+    void signedOut() {
+        MainActivity.open(this, null, true);
+    }
+
+    @Override
+    View content() {
+        return status.getVisibility() == View.VISIBLE ? status : list;
     }
 
     /** Cover, title and buttons, as the first item of the list. */
@@ -149,43 +206,64 @@ public class ProductActivity extends Activity {
     }
 
     private void load() {
+        loaded = false;
+        final int id = ++request;
         status.loading();
         App.run(this, () -> Gumroad.content(url, title), (c, err) -> {
+            if (id != request) return;
             if (err != null) {
                 status.message("Can't open this", App.explain(err), "Try again", (Runnable) this::load, "Go back", (Runnable) this::finish);
                 return;
             }
             content = c;
-            List<Video> videos = c.videos();
-            if (c.entries.isEmpty()) {
-                status.message("No videos in this purchase", "", "Go back", (Runnable) this::finish);
-                return;
-            }
-            status.hide();
-            path.clear();
-            showList();
-            lookForNew();
-            if (find(getIntent().getStringExtra("find"))) return;
-            boolean playable = showResume(), folders = false, begun = false;
-            for (Content.Entry e : rows) folders |= e.type == Content.FOLDER;
-            for (Video v : videos) begun |= Store.watchedAt(v) > 0;
-            if (playable && (begun || !folders)) resume.post(resume::requestFocus);
-            else focus(0);
+            loaded = true;
+            if (!c.entries.isEmpty()) lookForNew();
+            show();
         });
     }
 
+    private void show() {
+        entries = Content.shown(content.entries, filter, Store::kinds);
+        videos = Content.videos(entries);
+        if (content.entries.isEmpty()) {
+            status.message("Nothing to play in this purchase", "", "Go back", (Runnable) this::finish);
+            return;
+        }
+        if (entries.isEmpty()) {
+            clearList();
+            showResume();
+            status.message("No " + filter.any() + " in this purchase", "", "Show everything in it", (Runnable) () -> {
+                filter = Filter.ALL;
+                show();
+            }, "Go back", (Runnable) this::finish);
+            return;
+        }
+        status.hide();
+        List<Content.Entry> open = Content.reopen(entries, path); // the same folder, after a refresh or another filter
+        path.clear();
+        path.addAll(open);
+        showList();
+        boolean begun = showResume();
+        String wanted = getIntent().getStringExtra("find");
+        getIntent().removeExtra("find");
+        if (goTo(wanted)) return;
+        boolean folders = false;
+        for (Content.Entry e : rows) folders |= e.type == Content.FOLDER;
+        if (path.isEmpty() && next != null && (begun || !folders)) resume.post(resume::requestFocus);
+        else focus(0);
+    }
+
     /** Opens the folders a video is in, and puts the focus on it. */
-    private boolean find(String id) {
-        int at = Content.indexOf(content.videos(), id);
+    private boolean goTo(String id) {
+        int at = Content.indexOf(videos, id);
         if (at < 0) return false;
-        Video v = content.videos().get(at);
+        Video v = videos.get(at);
         for (int i = 0; i < rows.size(); i++) {
-            if (!Content.videos(rows.get(i).inside).contains(v)) continue;
+            if (rows.get(i).type != Content.FOLDER || !inside(rows.get(i)).contains(v)) continue;
             path.add(rows.get(i));
             showList();
             i = -1;
         }
-        showResume();
         focus(Math.max(0, indexOf(v)));
         return true;
     }
@@ -198,72 +276,76 @@ public class ProductActivity extends Activity {
         p.title = title;
         p.thumb = thumb;
         final Content c = content;
-        App.run(this, () -> News.look(p, c), (found, err) -> {
-            if (err == null && found > 0) adapter.notifyItemRangeChanged(1, rows.size());
+        App.run(this, () -> News.look(p, c, new Scan(Gumroad::content)), (found, err) -> {
+            if (err == null && found > 0) adapter.refreshCards();
         });
     }
 
-    /** "12 videos · 1 h 5 min" */
+    private static int audio(List<Video> videos) {
+        int n = 0;
+        for (Video v : videos) if (v.audio) n++;
+        return n;
+    }
+
+    private static String tick(List<Video> videos) {
+        return audio(videos) > 0 ? "✓ Played" : "✓ Watched";
+    }
+
+    /** "watched", or "played" when there's audio among them. */
+    private static String finishedWord(List<Video> videos) {
+        return audio(videos) > 0 ? "played" : "watched";
+    }
+
+    /** "12 videos · 3 audio files · 1 h 5 min" */
     private static String summary(List<Video> videos) {
         long total = 0;
-        for (Video v : videos) total += v.durationSec;
-        String s = videos.size() + (videos.size() == 1 ? " video" : " videos");
+        for (Video v : videos) total += Store.duration(v);
+        int audio = audio(videos), watch = videos.size() - audio;
+        String s = Ui.join(watch == 0 ? "" : watch + (watch == 1 ? " video" : " videos"), audio == 0 ? "" : audio + (audio == 1 ? " audio file" : " audio files"));
         return total < 60 ? s : s + " · " + (total >= 3600 ? total / 3600 + " h " + total / 60 % 60 + " min" : total / 60 + " min");
     }
 
     private static boolean finished(Video v) {
-        return Parse.finished(Store.position(v), v.durationSec);
+        return Parse.finished(Store.position(v), Store.duration(v));
     }
 
-    /** The video to continue with: the last one watched, or the one after it when that's finished. */
-    private Video next() {
-        List<Video> videos = content.videos();
-        int latest = -1;
-        long when = 0;
-        for (int i = 0; i < videos.size(); i++) {
-            if (Store.watchedAt(videos.get(i)) > when) {
-                when = Store.watchedAt(videos.get(i));
-                latest = i;
-            }
-        }
-        if (latest < 0) return videos.isEmpty() ? null : videos.get(0);
-        if (finished(videos.get(latest)) && latest + 1 < videos.size()) latest++;
-        return videos.get(latest);
-    }
-
-    /** The big button: Play the first time, then Continue with where you are. False when there's nothing to play. */
     private boolean showResume() {
-        Video next = next();
+        PurchaseProgress progress = PurchaseProgress.read(videos, Store::watchedAt, ProductActivity::finished);
+        next = progress.next();
         resume.setVisibility(next != null ? View.VISIBLE : View.GONE);
         long pos = next == null ? 0 : Store.position(next);
-        boolean midway = pos > 0 && !finished(next), begun = false;
+        boolean midway = pos > 0 && !finished(next);
         again.setVisibility(midway ? View.VISIBLE : View.GONE);
-        for (Video v : content.videos()) begun |= Store.watchedAt(v) > 0;
-        resume.setText(midway ? "▶  Continue from " + Parse.clock(pos) : begun ? "▶  Continue" : "▶  Play");
-        int watched = 0;
-        for (Video v : content.videos()) if (finished(v)) watched++;
-        info.setText(Ui.join(content.seller, content.videos().isEmpty() ? "" : summary(content.videos()), watched > 0 ? watched + " watched" : ""));
-        return next != null;
+        Ui.setText(resume, midway ? "▶  Continue from " + Parse.clock(pos) : progress.begun() ? "▶  Continue" : "▶  Play");
+        int hidden = content.videos().size() - videos.size();
+        Ui.setText(info, Ui.join(content.seller, videos.isEmpty() ? "" : summary(videos),
+                progress.watched() > 0 ? progress.watched() + " " + finishedWord(videos) : "", hidden > 0 ? hidden + " hidden by the filter" : ""));
+        return progress.begun();
     }
 
     /** Lists the folder we're in, or the purchase's top level. */
     private void showList() {
         int before = rows.size();
-        rows = Content.listing(path.isEmpty() ? content.entries : path.get(path.size() - 1).inside);
+        rows = Content.listing(path.isEmpty() ? entries : path.get(path.size() - 1).inside);
         StringBuilder s = new StringBuilder();
         for (Content.Entry e : path) s.append(s.length() > 0 ? "  ›  " : "").append(e.title);
         boolean folders = false;
         for (Content.Entry e : rows) folders |= e.type == Content.FOLDER;
-        where.setText(path.isEmpty() ? folders ? "Folders" : "Videos" : s);
+        where.setText(path.isEmpty() ? folders ? "Folders" : heading() : s);
         where.setVisibility(!rows.isEmpty() && rows.get(0).type == Content.HEADER && path.isEmpty() ? View.GONE : View.VISIBLE);
         adapter.notifyItemRangeRemoved(1, before);
         adapter.notifyItemRangeInserted(1, rows.size());
     }
 
+    private String heading() {
+        int audio = audio(videos);
+        return audio == 0 ? "Videos" : audio == videos.size() ? "Audio" : "Videos and audio";
+    }
+
     private void openFolder(Content.Entry folder) {
         path.add(folder);
         showList();
-        int at = indexOf(next()); // where you are, when it's in here
+        int at = indexOf(next); // where you are, when it's in here
         focus(Math.max(0, at));
     }
 
@@ -286,10 +368,14 @@ public class ProductActivity extends Activity {
         });
     }
 
-    /** Back leaves the folder first, then the purchase. */
+    /** Back closes the menu, leaves the folder, then the purchase. */
     @Override
     public void onBackPressed() {
-        if (path.isEmpty()) {
+        if (side.isOpen()) {
+            toContent();
+            return;
+        }
+        if (path.isEmpty() || status.getVisibility() == View.VISIBLE) { // a message or spinner is for the whole purchase
             super.onBackPressed();
             return;
         }
@@ -299,8 +385,7 @@ public class ProductActivity extends Activity {
     }
 
     private void playNext(boolean startOver) {
-        Video v = next();
-        if (v != null) play(v, startOver);
+        if (next != null) play(next, startOver);
     }
 
     private void play(Video v, boolean startOver) {
@@ -311,16 +396,19 @@ public class ProductActivity extends Activity {
     @Override
     protected void onRestart() {
         super.onRestart();
-        if (content.entries.isEmpty()) return;
+        if (entries.isEmpty()) return;
+        adapter.refreshCards();
+        if (played == null) return;
+        Video last = played;
+        played = null;
         boolean button = resume.hasFocus() || again.hasFocus();
         showResume(); // progress may have moved on
-        adapter.notifyItemRangeChanged(1, rows.size());
         if (button) {
             resume.post(resume::requestFocus);
             return;
         }
-        int at = indexOf(next()); // the last one played may not be the one that was picked
-        focus(at >= 0 ? at : Math.max(0, indexOf(played)));
+        int at = indexOf(next); // the last one played may not be the one that was picked
+        focus(at >= 0 ? at : Math.max(0, indexOf(last)));
     }
 
     @Override
@@ -329,7 +417,11 @@ public class ProductActivity extends Activity {
         super.onDestroy();
     }
 
+    private record Detail(String subtitle, String picture, boolean fresh, long position, long duration, String corner) {}
+
     private static final class Holder extends RecyclerView.ViewHolder {
+        Detail detail;
+
         Holder(View v) {
             super(v);
         }
@@ -337,6 +429,37 @@ public class ProductActivity extends Activity {
 
     private final class Adapter extends RecyclerView.Adapter<Holder> {
         static final int HEAD = 0, HEADING = 1, CARD = 2;
+        private final java.util.Set<Holder> bound = new java.util.HashSet<>();
+
+        // RecyclerView can reuse a detached, cached holder without calling onBind again.
+        void refreshCards() {
+            for (Holder holder : bound) {
+                int i = holder.getBindingAdapterPosition();
+                if (i > 0 && !detail(rows.get(i - 1)).equals(holder.detail)) notifyItemChanged(i);
+            }
+        }
+
+        @Override
+        public void onViewRecycled(Holder holder) {
+            bound.remove(holder);
+        }
+
+        private Detail detail(Content.Entry e) {
+            boolean fresh = News.isNew(e);
+            if (e.type == Content.FOLDER) {
+                List<Video> children = inside(e);
+                int watched = 0;
+                for (Video v : children) if (finished(v)) watched++;
+                String sub = Ui.join(summary(children), watched == children.size() ? tick(children) : watched > 0 ? watched + " " + finishedWord(children) : "");
+                return new Detail(sub, Stills.of(content.token, children.get(0), thumb), fresh, 0, 0, "");
+            }
+            if (e.type == Content.LINK) return new Detail(Ui.when(ProductActivity.this, e.time), thumb, fresh, 0, 0, "");
+            Video v = e.video;
+            long pos = Store.position(v), duration = Store.duration(v);
+            String sub = Ui.join(Parse.finished(pos, duration) ? tick(java.util.Collections.singletonList(v)) : pos > 0 && duration > 0 ? Parse.clock(duration - pos) + " left" : "",
+                    Ui.when(ProductActivity.this, News.uploaded(v.id)));
+            return new Detail(sub, Stills.of(content.token, v, thumb), fresh, pos, duration, Ui.length(duration, v.audio));
+        }
 
         @Override
         public int getItemCount() {
@@ -373,32 +496,22 @@ public class ProductActivity extends Activity {
             }
             ProductActivity a = ProductActivity.this;
             Ui.Card card = (Ui.Card) h.itemView;
-            card.folder(e.type == Content.FOLDER).fresh(News.isNew(e)).corner("").progress(0, 0);
-            String picture = thumb;
+            bound.add(h);
+            Detail d = h.detail = detail(e);
+            card.folder(e.type == Content.FOLDER).fresh(d.fresh).texts(e.title, d.subtitle)
+                    .corner(d.corner).progress(d.position, d.duration);
             if (e.type == Content.FOLDER) {
-                List<Video> videos = Content.videos(e.inside);
-                int watched = 0;
-                for (Video v : videos) if (finished(v)) watched++;
-                card.texts(e.title, Ui.join(summary(videos), watched == videos.size() ? "✓ Watched" : watched > 0 ? watched + " watched" : ""));
-                picture = Stills.of(content.token, videos.get(0));
                 card.setOnClickListener(v -> openFolder(e));
             } else if (e.type == Content.LINK) {
-                card.texts(e.title, Ui.when(a, e.time));
                 card.setOnClickListener(v -> open(a, "", e.url, e.title, thumb, ""));
             } else {
                 Video v = e.video;
-                long pos = Store.position(v);
-                boolean done = finished(v);
-                card.corner(v.durationSec > 0 ? Parse.clock(v.durationSec) : "").progress(pos, v.durationSec)
-                        .texts(v.title, Ui.join(done ? "✓ Watched" : pos > 0 && v.durationSec > 0 ? Parse.clock(v.durationSec - pos) + " left" : "",
-                                Ui.when(a, News.uploaded(v.id))));
-                picture = Stills.of(content.token, v);
                 card.setOnClickListener(x -> {
                     played = v;
-                    PlayerActivity.ask(a, content.token, v.id, content.title, v.thumb.isEmpty() ? thumb : v.thumb, v.title, Store.position(v), v.durationSec);
+                    PlayerActivity.ask(a, content.token, v.id, content.title, v.thumb.isEmpty() ? thumb : v.thumb, v.title, Store.position(v), Store.duration(v));
                 });
             }
-            images.load(picture, card.picture, Ui.dp(a, 280));
+            images.load(d.picture, card.picture, Ui.dp(a, 280));
         }
     }
 }

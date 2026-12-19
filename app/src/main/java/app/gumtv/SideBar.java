@@ -2,7 +2,6 @@ package app.gumtv;
 
 import android.app.Activity;
 import android.content.res.ColorStateList;
-import android.graphics.drawable.StateListDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -16,7 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The home screen's left menu: a slim rail of icons that opens out with labels when it has focus. It lies over the
+ * The left menu: a slim rail of icons that opens out with labels when it has focus. It lies over the
  * content, so opening it never moves the cards. Its entries can only be focused through {@link #focus}.
  */
 final class SideBar {
@@ -59,11 +58,8 @@ final class SideBar {
         row.setPadding(Ui.dp(a, 14), Ui.dp(a, 10), Ui.dp(a, 14), Ui.dp(a, 10));
         row.setFocusable(true);
         row.setClickable(true);
-        StateListDrawable s = new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_focused}, Ui.box(Ui.ACCENT, Ui.dp(a, 12), 0, 0));
-        s.addState(new int[]{}, Ui.box(0, Ui.dp(a, 12), 0, 0));
-        row.setBackground(s);
-        ColorStateList colors = new ColorStateList(new int[][]{{android.R.attr.state_focused}, {}}, new int[]{Ui.ON_ACCENT, Ui.TEXT});
+        row.setBackground(Ui.focusable(Ui.box(Ui.ACCENT, Ui.dp(a, 12), 0, 0), Ui.box(0, Ui.dp(a, 12), 0, 0)));
+        ColorStateList colors = Ui.onFocusable();
         ImageView iv = new ImageView(a);
         iv.setImageResource(icon);
         iv.setImageTintList(colors);

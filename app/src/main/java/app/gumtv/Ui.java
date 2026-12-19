@@ -8,8 +8,10 @@ import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.text.TextUtils;
 import android.text.format.DateUtils;
@@ -47,6 +49,11 @@ final class Ui {
         return t;
     }
 
+    /** Leaves a view that already says it alone: every change lays the screen out again. */
+    static void setText(TextView view, String text) {
+        if (!text.contentEquals(view.getText())) view.setText(text);
+    }
+
     static TextView line(Context c, float sp, int color, boolean bold, int lines) {
         TextView t = text(c, "", sp, color, bold);
         t.setMaxLines(lines);
@@ -62,11 +69,25 @@ final class Ui {
         return g;
     }
 
-    private static Drawable cardBackground(Context c) {
+    /** A background that changes while its view has the focus. */
+    static Drawable focusable(Drawable focused, Drawable normal) {
         StateListDrawable s = new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_focused}, box(CARD_FOCUS, dp(c, 10), dp(c, 3), ACCENT));
-        s.addState(new int[]{}, box(CARD, dp(c, 10), 0, 0));
+        s.addState(new int[]{android.R.attr.state_focused}, focused);
+        s.addState(new int[]{}, normal);
         return s;
+    }
+
+    /** For text and icons on a background that fills with the accent colour when focused. */
+    static ColorStateList onFocusable() {
+        return new ColorStateList(new int[][]{{android.R.attr.state_focused}, {}}, new int[]{ON_ACCENT, TEXT});
+    }
+
+    /** Slides a panel into place from a little way off, fading in. */
+    static void arrive(View v, float fromX, float fromY) {
+        v.setTranslationX(dp(v.getContext(), fromX));
+        v.setTranslationY(dp(v.getContext(), fromY));
+        v.setAlpha(0);
+        v.animate().translationX(0).translationY(0).alpha(1).setDuration(140).start();
     }
 
     /** A pill that fills with the accent colour when focused. */
@@ -74,11 +95,8 @@ final class Ui {
         TextView b = text(c, label, 14, TEXT, true);
         b.setGravity(Gravity.CENTER);
         b.setPadding(dp(c, 18), dp(c, 8), dp(c, 18), dp(c, 8));
-        StateListDrawable s = new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_focused}, box(ACCENT, dp(c, 22), 0, 0));
-        s.addState(new int[]{}, box(CARD_FOCUS, dp(c, 22), 0, 0));
-        b.setBackground(s);
-        b.setTextColor(new ColorStateList(new int[][]{{android.R.attr.state_focused}, {}}, new int[]{ON_ACCENT, TEXT}));
+        b.setBackground(focusable(box(ACCENT, dp(c, 22), 0, 0), box(CARD_FOCUS, dp(c, 22), 0, 0)));
+        b.setTextColor(onFocusable());
         b.setFocusable(true);
         b.setClickable(true);
         b.setOnClickListener(click);
@@ -129,7 +147,7 @@ final class Ui {
         Card(Context c, float shape) {
             super(c);
             setOrientation(VERTICAL);
-            setBackground(cardBackground(c));
+            setBackground(focusable(box(CARD_FOCUS, dp(c, 10), dp(c, 3), ACCENT), box(CARD, dp(c, 10), 0, 0)));
             setPadding(dp(c, 5), dp(c, 5), dp(c, 5), dp(c, 8));
             setFocusable(true);
             setClickable(true);
@@ -175,9 +193,15 @@ final class Ui {
             addView(sub, new LayoutParams(MATCH, WRAP));
             setOnFocusChangeListener((v, has) -> {
                 animate().scaleX(has ? 1.06f : 1).scaleY(has ? 1.06f : 1).setDuration(120).start();
-                sub.setEllipsize(has ? TextUtils.TruncateAt.MARQUEE : TextUtils.TruncateAt.END); // scrolls when it's too long
+                // Scrolls when it's too long. Every change lays the screen out again, so only then.
+                if (has ? cut(sub) : sub.getEllipsize() != TextUtils.TruncateAt.END)
+                    sub.setEllipsize(has ? TextUtils.TruncateAt.MARQUEE : TextUtils.TruncateAt.END);
                 sub.setSelected(has);
             });
+        }
+
+        private static boolean cut(TextView t) {
+            return t.getLayout() == null || t.getLayout().getEllipsisCount(0) > 0;
         }
 
         private TextView label(FrameLayout pic, int color, int fill, int where, int below) {
@@ -240,6 +264,11 @@ final class Ui {
         return DateUtils.formatDateTime(c, time, DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_ABBREV_MONTH);
     }
 
+    /** A length for a card's corner; a note marks audio. */
+    static String length(long seconds, boolean audio) {
+        return seconds <= 0 ? audio ? "♪" : "" : (audio ? "♪ " : "") + Parse.clock(seconds);
+    }
+
     static String join(String... parts) {
         StringBuilder b = new StringBuilder();
         for (String p : parts) if (p != null && !p.isEmpty()) b.append(b.length() > 0 ? " · " : "").append(p);
@@ -257,21 +286,32 @@ final class Ui {
     }
 
     static ImageView picture(Context c) {
-        ImageView i = new ImageView(c);
+        return picture(c, new ColorDrawable(0xFF101315));
+    }
+
+    /** The placeholder is drawn only until there's a picture, not under it. */
+    private static ImageView picture(Context c, Drawable placeholder) {
+        ImageView i = new ImageView(c) {
+            @Override
+            protected void onDraw(Canvas canvas) {
+                if (getDrawable() != null) {
+                    super.onDraw(canvas);
+                    return;
+                }
+                placeholder.setBounds(0, 0, getWidth(), getHeight());
+                placeholder.draw(canvas);
+            }
+        };
         i.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        i.setBackgroundColor(0xFF101315);
         return i;
     }
 
     /** A picture that shows a play mark until it has something better. */
     static ImageView videoPicture(Context c) {
-        ImageView i = picture(c);
-        android.graphics.drawable.LayerDrawable l = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
-                new android.graphics.drawable.ColorDrawable(0xFF101315), c.getDrawable(R.drawable.ic_video)});
-        l.setLayerGravity(1, android.view.Gravity.CENTER);
+        LayerDrawable l = new LayerDrawable(new Drawable[]{new ColorDrawable(0xFF101315), c.getDrawable(R.drawable.ic_video)});
+        l.setLayerGravity(1, Gravity.CENTER);
         l.setLayerSize(1, dp(c, 30), dp(c, 30));
-        i.setBackground(l);
-        return i;
+        return picture(c, l);
     }
 
     /** A centred spinner, or a message with buttons, over a screen. */

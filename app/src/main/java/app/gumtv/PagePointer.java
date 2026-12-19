@@ -33,6 +33,7 @@ final class PagePointer extends View {
     }
 
     void moveTo(float nx, float ny) {
+        if (nx == x && ny == y) return;
         x = nx;
         y = ny;
         invalidate();

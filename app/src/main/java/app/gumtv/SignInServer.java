@@ -3,6 +3,7 @@ package app.gumtv;
 import android.graphics.Bitmap;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -16,35 +17,35 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
 import java.net.ServerSocket;
-import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.Collections;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import io.nayuki.qrcodegen.QrCode;
 
 /** The page for signing in from a phone or computer on the same network. It only runs while the sign-in screen is open. */
 final class SignInServer {
+    private static final int LIMIT_MS = 10_000, PHONE_MS = 3000;
+
     interface Listener {
         /** What was typed on the phone; on the main thread. */
         void onPhone(JSONObject message);
     }
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService pool = Executors.newFixedThreadPool(4);
     private final LanCrypto crypto = new LanCrypto();
     private final Listener listener;
-    private final ServerSocket server;
+    private final LanServer server;
     private final String host;
+    private String page;
+    private volatile long asked = -PHONE_MS;
     private volatile String state = "{\"step\":\"loading\"}";
 
     private SignInServer(Listener listener, ServerSocket server, String host) {
         this.listener = listener;
-        this.server = server;
         this.host = host;
+        this.server = new LanServer(server, LIMIT_MS, this::handle);
     }
 
     /** Null when the TV has no home-network address. */
@@ -52,16 +53,17 @@ final class SignInServer {
         String ip = localIp();
         if (ip == null) return null;
         for (int port = 8080; port < 8090; port++) {
+            ServerSocket s = null;
             try {
-                ServerSocket s = new ServerSocket();
+                s = new ServerSocket();
                 s.setReuseAddress(true);
                 s.bind(new InetSocketAddress(ip, port));
-                SignInServer me = new SignInServer(l, s, ip + ":" + port);
-                Thread t = new Thread(me::serve, "sign-in-page");
-                t.setDaemon(true);
-                t.start();
-                return me;
-            } catch (IOException ignored) { // taken: try the next
+                return new SignInServer(l, s, ip + ":" + port);
+            } catch (IOException taken) { // try the next
+                try {
+                    if (s != null) s.close();
+                } catch (IOException ignored) {
+                }
             }
         }
         return null;
@@ -75,6 +77,11 @@ final class SignInServer {
         state = json;
     }
 
+    /** Whether a phone has the page open: it asks for the state about once a second. */
+    boolean phone() {
+        return SystemClock.elapsedRealtime() - asked < PHONE_MS;
+    }
+
     /** Stays a few seconds longer, so the phone hears how it ended. */
     void stop(long delayMs) {
         main.postDelayed(() -> {
@@ -82,25 +89,7 @@ final class SignInServer {
                 server.close();
             } catch (IOException ignored) {
             }
-            pool.shutdown();
         }, delayMs);
-    }
-
-    private void serve() {
-        while (!server.isClosed()) {
-            try {
-                Socket c = server.accept();
-                pool.execute(() -> {
-                    try (Socket s = c) {
-                        s.setSoTimeout(10_000);
-                        handle(s.getInputStream(), s.getOutputStream());
-                    } catch (Exception ignored) {
-                    }
-                });
-            } catch (IOException | java.util.concurrent.RejectedExecutionException e) {
-                if (server.isClosed()) return;
-            }
-        }
     }
 
     private void handle(InputStream in, OutputStream out) throws Exception {
@@ -123,6 +112,7 @@ final class SignInServer {
         } else if (request[0].equals("GET") && path.equals("/")) {
             send(out, "200 OK", "text/html; charset=utf-8", page());
         } else if (request[0].equals("GET") && path.equals("/state")) {
+            asked = SystemClock.elapsedRealtime();
             send(out, "200 OK", "application/json", state);
         } else if (request[0].equals("POST") && path.equals("/send") && length >= 0 && length <= 16 * 1024) {
             byte[] body = new byte[length];
@@ -140,13 +130,10 @@ final class SignInServer {
         }
     }
 
-    private String page() throws IOException {
-        ByteArrayOutputStream b = new ByteArrayOutputStream();
-        try (InputStream in = App.get().getAssets().open("signin.html")) {
-            byte[] buf = new byte[8192];
-            for (int n; (n = in.read(buf)) > 0; ) b.write(buf, 0, n);
-        }
-        return b.toString("UTF-8").replace("{{P}}", LanCrypto.P_HEX).replace("{{PUB}}", crypto.publicHex());
+    private synchronized String page() throws IOException {
+        if (page == null) page = new String(Http.read(App.get().getAssets().open("signin.html"), 1 << 20), StandardCharsets.UTF_8)
+                .replace("{{P}}", LanCrypto.P_HEX).replace("{{PUB}}", crypto.publicHex());
+        return page;
     }
 
     private static String line(InputStream in) throws IOException {

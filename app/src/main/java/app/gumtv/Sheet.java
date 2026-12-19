@@ -2,27 +2,18 @@ package app.gumtv;
 
 import android.app.Activity;
 import android.app.Dialog;
-import android.graphics.drawable.StateListDrawable;
-import android.text.InputType;
 import android.view.Gravity;
 import android.view.KeyEvent;
-import android.view.View;
-import android.view.WindowManager;
-import android.view.inputmethod.EditorInfo;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-
-import java.util.function.Consumer;
 
 /** A panel of choices that slides in on the right. OK chooses; Left or Back closes. */
 final class Sheet {
     private final Activity a;
     private final Dialog dialog;
     private final LinearLayout panel, list;
-    private EditText box;
 
     Sheet(Activity a, String title) {
         this.a = a;
@@ -52,17 +43,10 @@ final class Sheet {
         root.addView(panel, lp);
         dialog.setContentView(root);
         dialog.setOnKeyListener((d, key, e) -> {
-            if (key != KeyEvent.KEYCODE_DPAD_LEFT || box != null && box.hasFocus()) return false;
+            if (key != KeyEvent.KEYCODE_DPAD_LEFT) return false;
             if (e.getAction() == KeyEvent.ACTION_DOWN) d.dismiss();
             return true;
         });
-    }
-
-    private static StateListDrawable background(Activity a, int focused) {
-        StateListDrawable s = new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_focused}, Ui.box(focused, Ui.dp(a, 10), Ui.dp(a, 3), Ui.ACCENT));
-        s.addState(new int[]{}, Ui.box(0xFF1B2023, Ui.dp(a, 10), 0, 0));
-        return s;
     }
 
     /** A choice, with a line about it (or an empty one). */
@@ -70,7 +54,7 @@ final class Sheet {
         LinearLayout row = new LinearLayout(a);
         row.setOrientation(LinearLayout.VERTICAL);
         row.setPadding(Ui.dp(a, 14), Ui.dp(a, 11), Ui.dp(a, 14), Ui.dp(a, 11));
-        row.setBackground(background(a, 0x40000000 | Ui.ACCENT & 0xFFFFFF));
+        row.setBackground(Ui.focusable(Ui.box(0x40000000 | Ui.ACCENT & 0xFFFFFF, Ui.dp(a, 10), Ui.dp(a, 3), Ui.ACCENT), Ui.box(0xFF1B2023, Ui.dp(a, 10), 0, 0)));
         row.setFocusable(true);
         row.setClickable(true);
         TextView t = Ui.line(a, 15, Ui.TEXT, true, 1);
@@ -91,38 +75,9 @@ final class Sheet {
         return this;
     }
 
-    /** A text box above the choices; done gets what was typed. */
-    Sheet search(String hint, String text, Consumer<String> done) {
-        box = new EditText(a);
-        box.setSingleLine(true);
-        box.setInputType(InputType.TYPE_CLASS_TEXT);
-        box.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        box.setHint(hint);
-        box.setHintTextColor(Ui.DIM);
-        box.setTextColor(Ui.TEXT);
-        box.setTextSize(15);
-        box.setText(text);
-        box.setSelection(box.length());
-        box.setBackground(background(a, 0xFF1B2023));
-        box.setPadding(Ui.dp(a, 14), Ui.dp(a, 11), Ui.dp(a, 14), Ui.dp(a, 11));
-        box.setOnEditorActionListener((v, action, key) -> {
-            dialog.dismiss();
-            done.accept(box.getText().toString().trim());
-            return true;
-        });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP);
-        lp.bottomMargin = Ui.dp(a, 10);
-        panel.addView(box, 2, lp);
-        return row("Search", "", () -> done.accept(box.getText().toString().trim()));
-    }
-
     void show() {
-        if (box != null) dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         dialog.show();
-        panel.setTranslationX(Ui.dp(a, 60));
-        panel.setAlpha(0);
-        panel.animate().translationX(0).alpha(1).setDuration(140).start();
-        View first = box != null ? box : list.getChildAt(0);
-        first.requestFocus();
+        Ui.arrive(panel, 60, 0);
+        list.getChildAt(0).requestFocus();
     }
 }

@@ -25,14 +25,14 @@ final class Stills {
 
     private Stills() {}
 
-    /** The picture to ask ImageLoader for. */
-    static String of(String token, Video v) {
-        return v.thumb.isEmpty() ? SCHEME + token + ":" + v.durationSec + ":" + v.id : v.thumb;
+    /** The picture to ask ImageLoader for: its own, a still, or for audio the purchase's cover. */
+    static String of(String token, Video v, String cover) {
+        return !v.thumb.isEmpty() ? v.thumb : v.audio ? cover : SCHEME + token + ":" + v.durationSec + ":" + v.id;
     }
 
     /** One that's already been made, or the picture given, or one to make when there's neither. */
     static String orElse(Store.Watched w, String thumb) {
-        return thumb.isEmpty() || file(w.fileId).length() > 0 ? SCHEME + w.token + ":" + w.duration + ":" + w.fileId : thumb;
+        return !w.audio && (thumb.isEmpty() || file(w.fileId).length() > 0) ? SCHEME + w.token + ":" + w.duration + ":" + w.fileId : thumb;
     }
 
     static boolean is(String url) {
@@ -88,7 +88,12 @@ final class Stills {
                 out.write(jpeg);
                 out.getFD().sync(); // or a power cut could leave an empty file, which means "none"
             }
-            if (!part.renameTo(f)) throw new IOException("Can't keep the still");
+            synchronized (Session.class) {
+                if (!Session.current().valid() || !part.renameTo(f)) {
+                    part.delete();
+                    throw new IOException("Can't keep the still");
+                }
+            }
             if (jpeg.length == 0) throw new IOException("No still");
             return jpeg;
         }
