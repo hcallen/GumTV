@@ -2,6 +2,9 @@
 
 Watch the videos and play the audio you've bought on [Gumroad](https://gumroad.com) on your TV. For Android TV, Google TV and Amazon Fire TV.
 
+> [!IMPORTANT]
+> **GumTV is an unofficial app.** It's an independent project, not made, endorsed or supported by Gumroad.
+
 ![The home screen: what you were playing, then the newest videos and audio](docs/screenshots/home.jpg)
 
 <table>
@@ -114,7 +117,3 @@ Needs JDK 17 and the Android SDK (platform 35).
 ```
 
 To try it without an account, run `tools/mock_server.py` and build with `./gradlew assembleDebug -PmockBase=http://<this computer's address>:8787`. It installs beside the real app as "GumTV debug". Sign in with any email, the password `secret` and the code `123456`.
-
----
-
-GumTV is an independent app and isn't made or endorsed by Gumroad.
