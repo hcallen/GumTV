@@ -1,6 +1,6 @@
 # GumTV
 
-Watch the videos and play the audio you've bought on [Gumroad](https://gumroad.com) on your TV. For Android TV, Google TV and Amazon Fire TV.
+Watch the videos and play the audio you've bought on [Gumroad](https://gumroad.com) right on your TV. GumTV runs on Android TV, Google TV and Amazon Fire TV.
 
 > [!IMPORTANT]
 > **GumTV is an unofficial app.** It's an independent project, not made, endorsed or supported by Gumroad.
@@ -9,12 +9,12 @@ Watch the videos and play the audio you've bought on [Gumroad](https://gumroad.c
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/purchase.jpg" alt="A course with a lesson and its folders, and the menu at the left edge" width="100%"><br><b>Purchases:</b> lessons and folders, laid out as on Gumroad</td>
+<td width="50%" valign="top"><img src="docs/screenshots/purchase.jpg" alt="A course with a lesson and its folders, and the menu at the left edge" width="100%"><br><b>Purchases:</b> lessons and folders, laid out as they are on Gumroad</td>
 <td width="50%" valign="top"><img src="docs/screenshots/folder.jpg" alt="Inside a folder: workshop videos with their pictures and lengths" width="100%"><br><b>Folders:</b> every video with a picture and its length</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/video.jpg" alt="A video with the player’s controls showing" width="100%"><br><b>Video:</b> captions, playback speed, and the next one by itself</td>
-<td width="50%" valign="top"><img src="docs/screenshots/audio.jpg" alt="A song playing, with the album cover on the screen" width="100%"><br><b>Audio:</b> albums, audiobooks and podcasts, with their cover</td>
+<td width="50%" valign="top"><img src="docs/screenshots/video.jpg" alt="A video with the player's controls showing" width="100%"><br><b>Video:</b> captions, playback speed and automatic play of the next one</td>
+<td width="50%" valign="top"><img src="docs/screenshots/audio.jpg" alt="A song playing, with the album cover on the screen" width="100%"><br><b>Audio:</b> albums, audiobooks and podcasts, with their covers</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/continue.jpg" alt="Choosing whether to continue a video or start from the beginning" width="100%"><br><b>Continue</b> where you stopped, here or on the website</td>
@@ -36,16 +36,16 @@ Watch the videos and play the audio you've bought on [Gumroad](https://gumroad.c
 
 - **Your whole library**, with search, sorting, and a filter for audio, video, both or everything.
 - **Video and audio** (MP3, M4A, AAC, FLAC and WAV), one after another, with captions and playback speed.
-- **Remembers your place** on the TV and in your Gumroad account, so the website and the TV stay together.
+- **Remembers your place** on the TV and in your Gumroad account, so the website and the TV stay in sync.
 - **Continue playing and Newest** on the home screen, with a New label on what creators have just added.
-- **Pages, folders, bundles and memberships**, laid out as on Gumroad, with a picture for every video.
+- **Pages, folders, bundles and memberships**, laid out as they are on Gumroad, with a picture for every video.
 - **Easy sign-in**: scan a QR code and type on your phone, or use the remote.
 - **Updates** from inside the app, with what's new in each version.
-- **Light and made for the remote**: about 1 MB.
+- **Small and made for the remote**: the app is only about 1 MB.
 
 ## Install
 
-One APK works on Google TV, Android TV and Amazon Fire TV, with Android 7 (Fire OS 6) or newer.
+One APK works on Google TV, Android TV and Amazon Fire TV devices running Android 7 (Fire OS 6) or newer.
 
 ### A. Downloader app (easiest)
 
@@ -79,35 +79,35 @@ Download [GumTV.apk](https://github.com/hcallen/GumTV/releases/latest/download/G
 
 ### C. From a phone
 
-Download [GumTV.apk](https://github.com/hcallen/GumTV/releases/latest/download/GumTV.apk) and send it with "Send Files to TV" (installed on both phone and TV), then open it on the TV.
+Download [GumTV.apk](https://github.com/hcallen/GumTV/releases/latest/download/GumTV.apk) on the phone and send it with "Send Files to TV" (installed on both phone and TV), then open it on the TV.
 
-### Then
+### After installing
 
 GumTV appears in the TV's app row (on Fire TV, under **Your Apps & Games**). Open it, choose **Sign in** and scan the code with your phone.
 
 ### Updating
 
-GumTV looks for a new version once a day. When there is one, a pop-up shows what's new, once; after that it waits in the menu as **Update to** the new version. **Check for updates** in the menu looks right away.
+GumTV looks for a new version once a day. When there is one, a pop-up shows what's new. The pop-up appears only once; after that, the update waits in the menu as **Update to**, followed by the version number. **Check for updates** in the menu looks right away.
 
 1. Choose **Install now**. The first time, the TV's settings open: allow **GumTV** to install apps, go back, and choose the update in the menu again.
 2. When Android asks whether to update, choose **Update**.
-3. GumTV closes while it updates. Open it again: your sign-in, settings and place in everything you've played are still there.
+3. GumTV closes while it updates. Open it again: your sign-in, your settings and your place in everything you've played will still be there.
 
-GumTV 0.1 and older can't update themselves. Install the new version over them, the same way as the first time.
+GumTV 0.1 and older versions can't update themselves. Install the new version over the old one, the same way you did the first time.
 
 ## Privacy
 
 - You sign in on Gumroad's own page. GumTV keeps the session, as a browser does, and never stores your password.
-- What you type on the phone page is encrypted between the phone and the TV, and the page only exists while the sign-in screen is open.
+- What you type on the phone page is encrypted between the phone and the TV, and the page exists only while the sign-in screen is open.
 - GumTV talks to Gumroad, the servers it plays from, and GitHub, where it looks for a new version once a day. Like any website, GitHub sees your internet address, but nothing about your account or library.
 
 ## Build
 
-Needs JDK 17 and the Android SDK (platform 35).
+You need JDK 17 and the Android SDK (platform 35).
 
 ```sh
 ./gradlew assembleRelease          # app/build/outputs/apk/release/app-release.apk
 ./gradlew testDebugUnitTest
 ```
 
-To try it without an account, run `tools/mock_server.py` and build with `./gradlew assembleDebug -PmockBase=http://<this computer's address>:8787`. It installs beside the real app as "GumTV debug". Sign in with any email, the password `secret` and the code `123456`.
+To try it without an account, run `tools/mock_server.py` and build with `./gradlew assembleDebug -PmockBase=http://<this computer's address>:8787`. The debug build installs alongside the real app as "GumTV debug". Sign in with any email, the password `secret` and the code `123456`.
