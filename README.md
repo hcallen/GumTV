@@ -111,3 +111,12 @@ You need JDK 17 and the Android SDK (platform 35).
 ```
 
 To try it without an account, run `tools/mock_server.py` and build with `./gradlew assembleDebug -PmockBase=http://<this computer's address>:8787`. The debug build installs alongside the real app as "GumTV debug". Sign in with any email, the password `secret` and the code `123456`.
+
+## Credits
+
+- Videos and audio: your own [Gumroad](https://gumroad.com) library, which belongs to its creators
+- Icons: Google's [Material icons](https://github.com/google/material-design-icons) (Apache 2.0)
+- Playback: [AndroidX Media3 / ExoPlayer](https://developer.android.com/media/media3) (Apache 2.0)
+- Lists: [AndroidX RecyclerView](https://developer.android.com/jetpack/androidx/releases/recyclerview) (Apache 2.0)
+- QR code on the sign-in screen: Project Nayuki's [QR Code generator](https://www.nayuki.io/page/qr-code-generator-library) (MIT)
+- Also inside the app, brought along by Media3 and RecyclerView: other [AndroidX](https://developer.android.com/jetpack/androidx) libraries, [Guava](https://github.com/google/guava), the [Kotlin standard library](https://kotlinlang.org) and [JetBrains annotations](https://github.com/JetBrains/java-annotations) (all Apache 2.0)
