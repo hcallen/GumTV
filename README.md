@@ -37,7 +37,7 @@ Watch the videos and play the audio you've bought on [Gumroad](https://gumroad.c
 - **Your whole library**, with search, sorting, and a filter for audio, video, both or everything.
 - **Video and audio** (MP3, M4A, AAC, FLAC and WAV), one after another, with captions and playback speed.
 - **Remembers your place** on the TV and in your Gumroad account, so the website and the TV stay in sync.
-- **Continue playing and Newest** on the home screen, with a New label on what creators have just added.
+- **Continue playing and Newest** on the home screen: pick one and it plays, with a New label on what creators have just added.
 - **Pages, folders, bundles and memberships**, laid out as they are on Gumroad, with a picture for every video.
 - **Easy sign-in**: scan a QR code and type on your phone, or use the remote.
 - **Updates** from inside the app, with what's new in each version.

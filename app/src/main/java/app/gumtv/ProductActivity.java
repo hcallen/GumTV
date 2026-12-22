@@ -48,10 +48,10 @@ public class ProductActivity extends MenuActivity {
     private Ui.Status status;
     private String url, title, thumb;
 
-    /** The purchase's id is empty for a page inside one; find is a video to go straight to, or empty. */
-    static void open(Context c, String id, String url, String title, String thumb, String find) {
+    /** The purchase's id is empty for a page inside one. */
+    static void open(Context c, String id, String url, String title, String thumb) {
         c.startActivity(new Intent(c, ProductActivity.class).putExtra("id", id).putExtra("url", url).putExtra("title", title)
-                .putExtra("thumb", thumb).putExtra("find", find));
+                .putExtra("thumb", thumb));
     }
 
     @Override
@@ -252,28 +252,10 @@ public class ProductActivity extends MenuActivity {
         path.addAll(open);
         showList();
         boolean begun = showResume();
-        String wanted = getIntent().getStringExtra("find");
-        getIntent().removeExtra("find");
-        if (goTo(wanted)) return;
         boolean folders = false;
         for (Content.Entry e : rows) folders |= e.type == Content.FOLDER;
         if (path.isEmpty() && next != null && (begun || !folders)) resume.post(resume::requestFocus);
         else focus(0);
-    }
-
-    /** Opens the folders a video is in, and puts the focus on it. */
-    private boolean goTo(String id) {
-        int at = Content.indexOf(videos, id);
-        if (at < 0) return false;
-        Video v = videos.get(at);
-        for (int i = 0; i < rows.size(); i++) {
-            if (rows.get(i).type != Content.FOLDER || !inside(rows.get(i)).contains(v)) continue;
-            path.add(rows.get(i));
-            showList();
-            i = -1;
-        }
-        focus(Math.max(0, indexOf(v)));
-        return true;
     }
 
     /** Opening a purchase is also a chance to notice what's been added to it. */
@@ -511,7 +493,7 @@ public class ProductActivity extends MenuActivity {
             if (e.type == Content.FOLDER) {
                 card.setOnClickListener(v -> openFolder(e));
             } else if (e.type == Content.LINK) {
-                card.setOnClickListener(v -> open(a, "", e.url, e.title, thumb, ""));
+                card.setOnClickListener(v -> open(a, "", e.url, e.title, thumb));
             } else {
                 Video v = e.video;
                 card.setOnClickListener(x -> PlayerActivity.ask(a, content.token, v.id, content.title, v.thumb.isEmpty() ? thumb : v.thumb,

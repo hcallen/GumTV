@@ -181,6 +181,24 @@ public class PlayerTest {
             assertFalse("key " + key, PlayerActivity.waits(key));
     }
 
+    /** The home screen's Newest row knows a file by the address of the page it's on; Continue playing by the purchase's token. */
+    @Test public void thePlayerIsGivenATokenOrAnAddressWithOrWithoutOne() {
+        assertEquals("a token is itself", "aB3_x-9", Gumroad.tokenIn("aB3_x-9"));
+        assertEquals("a purchase's page", "aB3_x-9", Gumroad.tokenIn("https://app.gumroad.com/d/aB3_x-9"));
+        assertEquals("a bundle product's link", "tok2", Gumroad.tokenIn("https://app.gumroad.com/r/tok2/extra"));
+        assertEquals("an update's page has none: it's opened to find it", "", Gumroad.tokenIn("https://ada.gumroad.com/p/a-new-lesson"));
+        assertEquals("", Gumroad.tokenIn(""));
+    }
+
+    /** Continue playing and the stills go by the token: an address there would open the page again each time and find no stills. */
+    @Test public void thePlaceIsSavedUnderThePurchasesTokenNotTheAddressThePlayerWasGiven() {
+        Content update = new Content();
+        update.token = "update";
+        assertEquals("update", PlayerActivity.token("https://ada.example/p/a-new-lesson", update));
+        assertEquals("update", PlayerActivity.token("update", update));
+        assertEquals("a page that names no token: as given", "tok", PlayerActivity.token("tok", new Content()));
+    }
+
     @Test public void aVideoPartWayThroughOpensNothingUntilTheQuestionIsAnswered() {
         List<String> did = new ArrayList<>();
         List<java.util.function.Consumer<Boolean>> asked = new ArrayList<>();

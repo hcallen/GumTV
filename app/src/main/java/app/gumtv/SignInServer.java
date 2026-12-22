@@ -1,6 +1,8 @@
 package app.gumtv;
 
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -21,12 +23,17 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.Collections;
 import java.util.Locale;
+import java.util.function.Supplier;
 
 import io.nayuki.qrcodegen.QrCode;
 
 /** The page for signing in from a phone or computer on the same network. It only runs while the sign-in screen is open. */
 final class SignInServer {
     private static final int LIMIT_MS = 10_000, PHONE_MS = 3000;
+    /** Where the page finds its icon, for the browser's tab and a phone's home screen. */
+    static final String ICON = "/icon.png";
+    /** Draws the icon. Tests put their own here. */
+    static Supplier<byte[]> icons = SignInServer::appIcon;
 
     interface Listener {
         /** What was typed on the phone; on the main thread. */
@@ -39,10 +46,11 @@ final class SignInServer {
     private final LanServer server;
     private final String host;
     private String page;
+    private byte[] icon;
     private volatile long asked = -PHONE_MS;
     private volatile String state = "{\"step\":\"loading\"}";
 
-    private SignInServer(Listener listener, ServerSocket server, String host) {
+    SignInServer(Listener listener, ServerSocket server, String host) {
         this.listener = listener;
         this.host = host;
         this.server = new LanServer(server, LIMIT_MS, this::handle);
@@ -84,12 +92,14 @@ final class SignInServer {
 
     /** Stays a few seconds longer, so the phone hears how it ended. */
     void stop(long delayMs) {
-        main.postDelayed(() -> {
-            try {
-                server.close();
-            } catch (IOException ignored) {
-            }
-        }, delayMs);
+        main.postDelayed(this::close, delayMs);
+    }
+
+    void close() {
+        try {
+            server.close();
+        } catch (IOException ignored) {
+        }
     }
 
     private void handle(InputStream in, OutputStream out) throws Exception {
@@ -111,6 +121,8 @@ final class SignInServer {
             send(out, "403 Forbidden", "text/plain", "Forbidden");
         } else if (request[0].equals("GET") && path.equals("/")) {
             send(out, "200 OK", "text/html; charset=utf-8", page());
+        } else if (request[0].equals("GET") && (path.equals(ICON) || path.equals("/favicon.ico"))) { // some browsers only ask there
+            send(out, "200 OK", "image/png", icon());
         } else if (request[0].equals("GET") && path.equals("/state")) {
             asked = SystemClock.elapsedRealtime();
             send(out, "200 OK", "application/json", state);
@@ -136,6 +148,25 @@ final class SignInServer {
         return page;
     }
 
+    /** Drawn once for as long as the sign-in screen is open. */
+    private synchronized byte[] icon() {
+        if (icon == null) icon = icons.get();
+        return icon;
+    }
+
+    /** The app's own icon, as the TV's home screen shows it. */
+    private static byte[] appIcon() {
+        int size = 192;
+        Drawable d = App.get().getDrawable(R.mipmap.ic_launcher);
+        Bitmap b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        d.setBounds(0, 0, size, size);
+        d.draw(new Canvas(b));
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        b.compress(Bitmap.CompressFormat.PNG, 100, png);
+        b.recycle();
+        return png.toByteArray();
+    }
+
     private static String line(InputStream in) throws IOException {
         ByteArrayOutputStream b = new ByteArrayOutputStream();
         int ch;
@@ -147,9 +178,14 @@ final class SignInServer {
     }
 
     private static void send(OutputStream out, String code, String type, String body) throws IOException {
-        byte[] b = body.getBytes(StandardCharsets.UTF_8);
+        send(out, code, type, body.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void send(OutputStream out, String code, String type, byte[] b) throws IOException {
         out.write(("HTTP/1.1 " + code + "\r\nContent-Type: " + type + "\r\nContent-Length: " + b.length
-                + "\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                + "\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY"
+                // Not for another website's page to load, the icon included: that would tell it GumTV's sign-in is open here.
+                + "\r\nCross-Origin-Resource-Policy: same-origin\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
         out.write(b);
         out.flush();
     }

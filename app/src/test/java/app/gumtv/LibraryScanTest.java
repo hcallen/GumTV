@@ -15,6 +15,7 @@ import java.net.SocketTimeoutException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -151,6 +152,34 @@ public class LibraryScanTest {
         int n = asked.size();
         asked.clear();
         return n;
+    }
+
+    /** The home screen's Newest row plays a video straight away, a moment after the purchase's page was open or a video of it played. */
+    @Test
+    public void thePlayerUsesAPurchaseOpenedJustNowUnlessTheFileWasAddedSince() throws Exception {
+        site.put("/d/course", purchase("course", 0, "one"));
+        Gumroad.content("https://x/d/course", "Course");
+        assertEquals(1, requests());
+        assertEquals("by its token, as Continue playing gives it", 1, Gumroad.opened("course", "one", "Course").videos().size());
+        assertEquals("by its page's address, as Newest gives it", 1, Gumroad.opened("https://x/d/course", "one", "Course").videos().size());
+        assertEquals("not asked for again", 0, requests());
+        site.put("/d/course", purchase("course", 0, "one", "added"));
+        Content c = Gumroad.opened("https://x/d/course", "added", "Course");
+        assertEquals("asked for again: the one remembered doesn't have the new file", 1, requests());
+        assertEquals(1, Content.indexOf(c.videos(), "added"));
+        assertSame("and that one is remembered", c, Gumroad.opened("course", "added", "Course"));
+        assertEquals(0, requests());
+    }
+
+    /** A video in a creator's update is known by the update's own page, whose address has no token: the page says where the files are. */
+    @Test
+    public void thePlayerOpensAnUpdateFromItsPagesAddress() throws Exception {
+        site.put("/p/a-new-lesson", page("Posts/Show", new JSONObject().put("download_url", "https://x/d/update")));
+        site.put("/d/update", purchase("update", 0, "late"));
+        Content c = Gumroad.opened("https://ada.example/p/a-new-lesson", "late", "Course");
+        assertEquals("the token the place is saved under", "update", c.token);
+        assertEquals(0, Content.indexOf(c.videos(), "late"));
+        assertEquals(Arrays.asList("/p/a-new-lesson", "/d/update"), new ArrayList<>(asked));
     }
 
     @Test
@@ -368,10 +397,10 @@ public class LibraryScanTest {
         site.put("/d/course", purchase("course", 0, "v"));
         Content c = Gumroad.content("https://x/d/course", "Course");
         requests();
-        assertSame(c, Gumroad.cached("course", "Course"));
+        assertSame(c, Gumroad.opened("course", "v", "Course"));
         assertEquals(0, requests());
         c.loaded -= 600_000; // ten minutes: enough to have watched on with a phone
-        assertNotSame(c, Gumroad.cached("course", "Course"));
+        assertNotSame(c, Gumroad.opened("course", "v", "Course"));
         assertEquals(1, requests());
     }
 
@@ -382,10 +411,10 @@ public class LibraryScanTest {
         String[] others = new String[10];
         for (int i = 0; i < others.length; i++) site.put("/d/" + (others[i] = "other" + i), purchase("other" + i, 0));
         shown(Filter.BOTH, others);
-        assertSame(mine, Gumroad.cached("mine", "Mine"));
+        assertSame(mine, Gumroad.opened("mine", "v", "Mine"));
         library(others);
         News.check(true);
-        assertSame(mine, Gumroad.cached("mine", "Mine"));
+        assertSame(mine, Gumroad.opened("mine", "v", "Mine"));
     }
 
     @Test

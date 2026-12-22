@@ -111,10 +111,21 @@ final class Gumroad {
         return c;
     }
 
-    /** The same, remembered if it was opened just now. An older one could have a place that's since moved on another device. */
-    static Content cached(String token, String title) throws IOException {
+    /** The token in what the player is given to open: a purchase's token itself, or the address of the page a video is on. Empty when it has none. */
+    static String tokenIn(String at) {
+        return at.contains("/") ? Parse.token(at) : at;
+    }
+
+    /**
+     * For the player: the purchase behind a token or an address. An update's page has no token in its address and is opened to find it.
+     * One opened just now is used again when it has the file: an older one could have a place that's since moved on another
+     * device, and one from before the file was added doesn't know it.
+     */
+    static Content opened(String at, String fileId, String title) throws IOException {
+        String token = tokenIn(at);
+        if (token.isEmpty()) return content(at, title);
         Content c = contents.get(token);
-        return c != null && recent(c.loaded) ? c : content(BASE + "/d/" + token, title);
+        return c != null && recent(c.loaded) && Content.indexOf(c.videos(), fileId) >= 0 ? c : content(BASE + "/d/" + token, title);
     }
 
     private static boolean recent(long time) {

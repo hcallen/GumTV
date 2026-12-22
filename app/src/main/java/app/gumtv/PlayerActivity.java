@@ -91,6 +91,12 @@ public class PlayerActivity extends Activity {
     /** "Start over" was chosen: ignore the saved place until this video has begun. */
     private boolean startOver;
 
+    /** What the place and the stills are kept under: the purchase's token, also when the player was given an address. */
+    static String token(String given, Content opened) {
+        return opened.token.isEmpty() ? given : opened.token;
+    }
+
+    /** token is the purchase's, or the address of the page the file is on (see Gumroad.opened). */
     static void open(Context c, String token, String fileId, String product, String thumb, boolean startOver) {
         c.startActivity(new Intent(c, PlayerActivity.class).putExtra("token", token).putExtra("file", fileId)
                 .putExtra("product", product).putExtra("thumb", thumb).putExtra("startOver", startOver));
@@ -278,7 +284,7 @@ public class PlayerActivity extends Activity {
         status.loading();
         keepAwake();
         App.run(this, () -> {
-            if (content == null) content = Gumroad.cached(token, product);
+            if (content == null) content = Gumroad.opened(token, id, product);
             return Gumroad.watch(content, id);
         }, (w, err) -> {
             if (r != request || player == null) return;
@@ -287,6 +293,7 @@ public class PlayerActivity extends Activity {
                 failed("Can't play this", App.explain(err));
                 return;
             }
+            token = token(token, content);
             watch = w;
             videos = content.playlist(id, Filter.now());
             index = Content.indexOf(videos, id);

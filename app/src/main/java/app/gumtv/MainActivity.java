@@ -487,7 +487,7 @@ public class MainActivity extends MenuActivity {
             Parse.Product p = products.get(i - offset());
             h.card.texts(p.title, Ui.join(p.creator, p.variants)).fresh(withNews.contains(p.id)).progress(0, 0);
             images.load(p.thumb, h.card.picture, Ui.dp(MainActivity.this, 170));
-            h.card.setOnClickListener(v -> ProductActivity.open(MainActivity.this, p.id, p.url, p.title, p.thumb, ""));
+            h.card.setOnClickListener(v -> ProductActivity.open(MainActivity.this, p.id, p.url, p.title, p.thumb));
         }
 
         private void bindRow(LinearLayout row, boolean history) {
@@ -509,11 +509,9 @@ public class MainActivity extends MenuActivity {
                 card.setTag(d);
                 card.texts(d.title(), d.subtitle()).progress(d.position(), d.duration()).fresh(d.fresh()).corner(d.corner());
                 images.load(d.picture(), card.picture, Ui.dp(MainActivity.this, 210));
-                card.setOnClickListener(v -> {
-                    if (history) PlayerActivity.ask(MainActivity.this, d.url(), d.id(), d.product(), d.cover(),
-                            d.title(), d.position(), d.duration(), () -> {});
-                    else ProductActivity.open(MainActivity.this, "", d.url(), d.product(), cover(d), d.id());
-                });
+                // Both rows play what's picked: the newest are known by their page's address, not yet by the purchase's token.
+                card.setOnClickListener(v -> PlayerActivity.ask(MainActivity.this, d.url(), d.id(), d.product(), history ? d.cover() : cover(d),
+                        d.title(), d.position(), d.duration(), () -> {}));
             }
             if (focused >= 0) row.getChildAt(CardData.focusAfter(cards, selected, focused)).requestFocus();
         }
