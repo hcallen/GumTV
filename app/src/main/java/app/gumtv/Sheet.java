@@ -14,7 +14,10 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 /** A panel of choices that slides in on the right. OK chooses; Left or Back closes. */
 final class Sheet {
@@ -25,9 +28,32 @@ final class Sheet {
     private final ScrollView choices;
     private final TextView hint;
 
+    /** The sheets and search bars made for each screen: they close with it, or Android reports a leaked window. */
+    private static final Map<Dialog, Activity> made = new WeakHashMap<>();
+
+    /** A dialog in the sheets' style, which goes when its screen does. */
+    static Dialog dialog(Activity a) {
+        Dialog d = new Dialog(a, R.style.Theme_GumTV_Sheet);
+        made.put(d, a);
+        return d;
+    }
+
+    /** Closes what a screen that is going away still has open; says how many there were. */
+    static int closeFor(Activity a) {
+        int n = 0;
+        for (Iterator<Map.Entry<Dialog, Activity>> i = made.entrySet().iterator(); i.hasNext(); ) {
+            Map.Entry<Dialog, Activity> e = i.next();
+            if (e.getValue() != a) continue;
+            e.getKey().dismiss();
+            i.remove();
+            n++;
+        }
+        return n;
+    }
+
     Sheet(Activity a, String title) {
         this.a = a;
-        dialog = new Dialog(a, R.style.Theme_GumTV_Sheet);
+        dialog = dialog(a);
         FrameLayout root = new FrameLayout(a);
         root.setBackgroundColor(0x88000000);
         panel = new LinearLayout(a);

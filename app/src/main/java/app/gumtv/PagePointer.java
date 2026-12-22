@@ -58,12 +58,22 @@ final class PagePointer extends View {
         if (k == KeyEvent.KEYCODE_DPAD_RIGHT) nx += step;
         if (k == KeyEvent.KEYCODE_DPAD_UP) ny -= step;
         if (k == KeyEvent.KEYCODE_DPAD_DOWN) ny += step;
-        int margin = Ui.dp(getContext(), 4);
+        int margin = margin();
         int w = web.getWidth(), h = web.getHeight();
         if (ny < margin) scroll(-Math.round(step * 2));
         if (ny > h - margin) scroll(Math.round(step * 2));
         moveTo(Math.max(margin, Math.min(w - margin, nx)), Math.max(margin, Math.min(h - margin, ny)));
         return true;
+    }
+
+    /** How near the page's edges the pointer gets. */
+    private int margin() {
+        return Ui.dp(getContext(), 4);
+    }
+
+    /** Whether the pointer is as far left as it goes. */
+    boolean atLeft() {
+        return x >= 0 && x <= margin();
     }
 
     /** Scrolls the page, or the scrollable box under the pointer. */

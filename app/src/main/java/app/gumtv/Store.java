@@ -35,6 +35,11 @@ final class Store {
         return App.get().getSharedPreferences("watched", Context.MODE_PRIVATE);
     }
 
+    /** The file played last, until another one is: its place is saved every few seconds, without rewriting the whole history. */
+    private static SharedPreferences playing() {
+        return App.get().getSharedPreferences("playing", Context.MODE_PRIVATE);
+    }
+
     // Guarded by Store.class. Entries are replaced, never mutated, after publication.
     static final class History {
         final Map<String, Watched> files = new HashMap<>();
@@ -57,12 +62,15 @@ final class Store {
             recent.add(i, w);
         }
 
-        void trim(SharedPreferences.Editor ed) {
+        /** Whether there was anything to remove. */
+        boolean trim(SharedPreferences.Editor ed) {
+            boolean over = recent.size() > KEEP;
             while (recent.size() > KEEP) {
                 String id = recent.remove(recent.size() - 1).fileId;
                 files.remove(id);
                 ed.remove(id);
             }
+            return over;
         }
     }
 
@@ -70,24 +78,31 @@ final class Store {
 
     private static History history() {
         if (history == null) {
-            history = new History(watched().getAll());
-            if (history.recent.size() > KEEP) {
-                SharedPreferences.Editor ed = watched().edit();
-                history.trim(ed);
-                ed.apply();
-            }
+            Map<String, Object> all = new HashMap<>(watched().getAll());
+            all.putAll(playing().getAll()); // newer than the same file's place in the history
+            history = new History(all);
+            SharedPreferences.Editor ed = watched().edit();
+            if (history.trim(ed)) ed.apply();
         }
         return history;
     }
 
     static synchronized void save(Watched w) {
         try {
-            SharedPreferences.Editor ed = watched().edit().putString(w.fileId, new JSONObject()
+            String json = new JSONObject()
                     .put("token", w.token).put("product", w.product).put("title", w.title).put("thumb", w.thumb)
-                    .put("pos", w.pos).put("duration", w.duration).put("time", w.time).put("audio", w.audio).toString());
+                    .put("pos", w.pos).put("duration", w.duration).put("time", w.time).put("audio", w.audio).toString();
             history().update(w);
-            history.trim(ed);
-            ed.apply();
+            SharedPreferences.Editor ed = watched().edit(), now = playing().edit();
+            boolean changed = history.trim(ed);
+            for (Map.Entry<String, ?> last : playing().getAll().entrySet()) {
+                if (last.getKey().equals(w.fileId)) continue;
+                ed.putString(last.getKey(), (String) last.getValue());
+                now.remove(last.getKey());
+                changed = true;
+            }
+            if (changed) ed.apply(); // before the other file, so a power cut can't lose the last place
+            now.putString(w.fileId, json).apply();
         } catch (JSONException ignored) {
         }
     }
@@ -151,7 +166,7 @@ final class Store {
         return Math.max(w == null ? 0 : w.time, v.remoteTime);
     }
 
-    /** Purchases, and updates by News.key, looked into already: the kinds in them, or when they were found to have nothing. */
+    /** Purchases, and updates by News.key, looked into already: the kinds in them, or when they were found to have nothing; and gone(). */
     private static SharedPreferences checked() {
         return App.get().getSharedPreferences("has_videos", Context.MODE_PRIVATE);
     }
@@ -164,7 +179,18 @@ final class Store {
     static int kinds(String id) {
         long noted = checked().getLong(id, 0); // 0.0.3 wrote 0 for "has videos", without looking for audio
         if (kinds(noted)) return (int) noted;
-        return noted > System.currentTimeMillis() - 7 * News.DAY ? Filter.LOOKED : 0;
+        return App.due(noted, System.currentTimeMillis(), 7 * News.DAY) ? 0 : Filter.LOOKED;
+    }
+
+    private static final String GONE = "gone:";
+
+    /** Whether a purchase couldn't be opened for good (refunded, expired) within the last day. Refresh asks again. */
+    static boolean gone(String id) {
+        return !App.due(checked().getLong(GONE + id, 0), System.currentTimeMillis(), News.DAY);
+    }
+
+    static void noteGone(String id) {
+        checked().edit().putLong(GONE + id, System.currentTimeMillis()).apply();
     }
 
     static synchronized void addKinds(String id, int found) {
@@ -196,6 +222,7 @@ final class Store {
         synchronized (Store.class) {
             history = null;
             watched().edit().clear().apply();
+            playing().edit().clear().apply();
         }
         checked().edit().clear().apply();
         Gumroad.forget();

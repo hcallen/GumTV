@@ -1,7 +1,9 @@
 package app.gumtv;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.ToIntFunction;
 
 /** What a purchase contains, in the order and folders its creator arranged it. */
@@ -18,6 +20,8 @@ final class Content {
         final List<Entry> inside = new ArrayList<>();
         /** For an update: when it was posted (epoch ms), else 0. */
         long time;
+        /** For a folder: how many with the same name come before it. */
+        int nth;
 
         private Entry(int type, String title, Video video, String url) {
             this.type = type;
@@ -45,6 +49,8 @@ final class Content {
         }
     }
 
+    /** When Gumroad was asked for it. */
+    long loaded;
     String token = "";
     String title = "";
     String seller = "";
@@ -83,6 +89,7 @@ final class Content {
             if (e.type == FOLDER) {
                 List<Entry> inside = shown(e.inside, filter, known);
                 keep = inside.isEmpty() ? null : Entry.folder(e.title, inside);
+                if (keep != null) keep.nth = e.nth;
             } else if (e.type == VIDEO ? !filter.shows(e.video.audio) : Boolean.FALSE.equals(filter.in(known.applyAsInt(News.key(e.url))))) {
                 keep = null;
             }
@@ -107,12 +114,22 @@ final class Content {
         return entries;
     }
 
+    /** Tells folders with the same name apart ("Untitled" ones, above all), also once a filter hides some of them. */
+    static void number(List<Entry> entries) {
+        Map<String, Integer> names = new HashMap<>();
+        for (Entry e : entries) {
+            if (e.type != FOLDER) continue;
+            e.nth = names.merge(e.title, 1, Integer::sum) - 1;
+            number(e.inside);
+        }
+    }
+
     /** The folders with these names, each inside the one before, as far as they're still there. */
     static List<Entry> reopen(List<Entry> entries, List<Entry> before) {
         List<Entry> path = new ArrayList<>();
         for (Entry old : before) {
             Entry found = null;
-            for (Entry e : listing(entries)) if (found == null && e.type == FOLDER && e.title.equals(old.title)) found = e;
+            for (Entry e : listing(entries)) if (e.type == FOLDER && e.title.equals(old.title) && e.nth == old.nth) found = e;
             if (found == null) break;
             path.add(found);
             entries = found.inside;

@@ -14,6 +14,8 @@ import java.util.concurrent.Executors;
 public class App extends Application {
     private static App app;
     private static final ExecutorService pool = Executors.newFixedThreadPool(3);
+    /** A check of the library can take minutes: apart from the pool, so opening and playing never wait for it. */
+    private static final ExecutorService scans = Executors.newFixedThreadPool(2);
     private static final Handler main = new Handler(Looper.getMainLooper());
 
     @Override
@@ -41,8 +43,17 @@ public class App extends Application {
 
     /** Runs work in the background and answers on the main thread, unless the screen has closed. */
     static <T> void run(Activity a, Work<T> work, Done<T> done) {
+        run(pool, a, work, done);
+    }
+
+    /** The same, for looking for new videos: it may wait for other scans. */
+    static <T> void scan(Activity a, Work<T> work, Done<T> done) {
+        run(scans, a, work, done);
+    }
+
+    private static <T> void run(ExecutorService on, Activity a, Work<T> work, Done<T> done) {
         Session session = Session.current();
-        pool.execute(Session.bind(() -> {
+        on.execute(Session.bind(() -> {
             T r = null;
             Exception err = null;
             try {
@@ -60,6 +71,11 @@ public class App extends Application {
 
     static void background(Runnable r) {
         pool.execute(Session.bind(r));
+    }
+
+    /** Whether it's been long enough since the last time. A last time in the future is from before the clock was set right. */
+    static boolean due(long last, long now, long every) {
+        return now < last || now - last >= every;
     }
 
     static String explain(Exception e) {

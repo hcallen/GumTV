@@ -11,6 +11,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 
 /** Plain HTTPS requests that share Android's cookie jar with the sign-in page. */
 final class Http {
@@ -32,7 +33,7 @@ final class Http {
         String body;
     }
 
-    private static HttpURLConnection connect(URL url) throws IOException {
+    static HttpURLConnection connect(URL url) throws IOException {
         if (!"https".equals(url.getProtocol()) && !BuildConfig.DEBUG) throw new IOException("Not a secure address");
         HttpURLConnection c = (HttpURLConnection) url.openConnection();
         c.setConnectTimeout(15000);
@@ -42,35 +43,60 @@ final class Http {
         return c;
     }
 
-    /** A page, following redirects. Each hop gets only the cookies that belong to its own address. */
-    static Reply get(String address) throws IOException {
-        CookieManager jar = CookieManager.getInstance();
+    interface Ask {
+        /** The request for one address, or null to go no further. */
+        HttpURLConnection of(URL url) throws IOException;
+    }
+
+    /** Where redirects led, and the answer there (null when that address wasn't asked). Whoever gets it reads and disconnects it. */
+    record End(URL url, HttpURLConnection answer) {}
+
+    /** Follows redirects one address at a time, so each gets a request of its own: its own cookies, or none. heard is told every answer. */
+    static End follow(String address, int most, Ask ask, BiConsumer<HttpURLConnection, URL> heard) throws IOException {
         URL url = new URL(address);
-        for (int i = 0; i < 8; i++) {
-            HttpURLConnection c = connect(url);
+        for (int i = 0; i < most; i++) {
+            HttpURLConnection c = ask.of(url);
+            if (c == null) return new End(url, null);
+            boolean last = false;
             try {
-                c.setUseCaches(false);
-                c.setRequestProperty("Accept", "text/html,application/xhtml+xml");
-                String cookies = cookies(jar, url);
-                if (cookies != null) c.setRequestProperty("Cookie", cookies);
                 int code = c.getResponseCode();
-                keepCookies(c, url, jar);
-                if (code >= 300 && code < 400) {
-                    String to = c.getHeaderField("Location");
-                    if (to == null) throw new IOException("Redirect without an address");
-                    url = new URL(url, to);
-                    continue;
+                heard.accept(c, url);
+                String to = code >= 300 && code < 400 ? c.getHeaderField("Location") : null;
+                if (to == null) {
+                    last = true;
+                    return new End(url, c);
                 }
-                if (code >= 400) throw new HttpError(code);
-                Reply r = new Reply();
-                r.url = url.toString();
-                r.body = new String(read(c.getInputStream(), 16 << 20), StandardCharsets.UTF_8);
-                return r;
+                url = new URL(url, to);
             } finally {
-                c.disconnect();
+                if (!last) c.disconnect();
             }
         }
         throw new IOException("Too many redirects");
+    }
+
+    /** A page, following redirects. Each hop gets only the cookies that belong to its own address. */
+    static Reply get(String address) throws IOException {
+        CookieManager jar = CookieManager.getInstance();
+        End end = follow(address, 8, url -> {
+            String cookies = cookies(jar, url);
+            HttpURLConnection c = connect(url);
+            c.setUseCaches(false);
+            c.setRequestProperty("Accept", "text/html,application/xhtml+xml");
+            if (cookies != null) c.setRequestProperty("Cookie", cookies);
+            return c;
+        }, (c, url) -> keepCookies(c, url, jar));
+        HttpURLConnection c = end.answer();
+        try {
+            int code = c.getResponseCode();
+            if (code >= 300 && code < 400) throw new IOException("Redirect without an address");
+            if (code >= 400) throw new HttpError(code);
+            Reply r = new Reply();
+            r.url = end.url().toString();
+            r.body = new String(read(c.getInputStream(), 16 << 20), StandardCharsets.UTF_8);
+            return r;
+        } finally {
+            c.disconnect();
+        }
     }
 
     static String postJson(String address, String csrf, String json) throws IOException {
@@ -116,43 +142,40 @@ final class Http {
 
     /** A file from anywhere, following redirects. Never sends cookies. */
     static byte[] download(String address, int maxBytes, boolean cached) throws IOException {
-        URL url = new URL(address);
-        for (int i = 0; i < 5; i++) {
-            HttpURLConnection c = connect(url);
-            c.setUseCaches(cached);
-            int code = c.getResponseCode();
-            if (code >= 300 && code < 400 && c.getHeaderField("Location") != null) {
-                url = new URL(url, c.getHeaderField("Location"));
-                c.disconnect();
-                continue;
-            }
-            if (code >= 400) {
-                c.disconnect();
-                throw new HttpError(code);
-            }
-            return read(c.getInputStream(), maxBytes);
+        HttpURLConnection c = follow(address, 5, url -> {
+            HttpURLConnection hop = connect(url);
+            hop.setUseCaches(cached);
+            return hop;
+        }, (hop, url) -> {}).answer();
+        int code = c.getResponseCode();
+        if (code >= 400) {
+            c.disconnect();
+            throw new HttpError(code);
         }
-        throw new IOException("Too many redirects");
+        return read(c.getInputStream(), maxBytes);
     }
 
     /** When a file was uploaded (epoch ms), or 0 when its server doesn't say. Fetches two bytes of it. */
     static long uploaded(String address) throws IOException {
         HttpURLConnection c = peek(address);
-        try {
-            if (c.getResponseCode() >= 400) throw new HttpError(c.getResponseCode());
-            return c.getLastModified();
-        } finally {
-            c.disconnect();
-        }
+        int code = finish(c);
+        if (code >= 400) throw new HttpError(code);
+        return c.getLastModified();
     }
 
     /** Whether a file can be fetched: the system's frame reader retries a missing one for many seconds. */
     static boolean reachable(String address) throws IOException {
-        HttpURLConnection c = peek(address);
+        return finish(peek(address)) < 400;
+    }
+
+    /** The answer's code. Reads the two bytes when only they came: that leaves the connection open for the next file. */
+    static int finish(HttpURLConnection c) throws IOException {
         try {
-            return c.getResponseCode() < 400;
+            int code = c.getResponseCode(), length = c.getContentLength();
+            if (code == 206 && length >= 0 && length <= 2) read(c.getInputStream(), length);
+            return code;
         } finally {
-            c.disconnect();
+            c.disconnect(); // closes only a connection that's still sending
         }
     }
 

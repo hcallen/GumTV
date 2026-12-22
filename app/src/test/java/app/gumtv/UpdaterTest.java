@@ -35,6 +35,24 @@ public class UpdaterTest {
         assertFalse(new Updater.Release("0.0.3", "", "").newerThan("0.1"));
     }
 
+    @Test public void aVersionPartOfAnyLengthIsStillANumber() {
+        assertTrue(new Updater.Release("2026.12.1", "", "").newerThan("0.2"));
+        assertTrue(new Updater.Release("2027.1.1", "", "").newerThan("2026.12.9"));
+        assertFalse(new Updater.Release("2026.012.1", "", "").newerThan("2026.12.1"));
+        assertTrue("a date with a counter, too long for an int", new Updater.Release("20261222001", "", "").newerThan("2026.12.1"));
+        assertFalse(new Updater.Release("2026.12.1", "", "").newerThan("20261222001"));
+    }
+
+    @Test public void aStoredAnswerIsReadOnceAndAgainWhenItChanges() {
+        String first = release("GumTV.apk", "\"Hello\""), second = release("GumTV.apk", "\"Again\"");
+        Updater.Release r = Updater.read(first);
+        assertEquals("Hello", r.notes());
+        assertSame(r, Updater.read(new String(first)));
+        assertEquals("Again", Updater.read(second).notes());
+        assertNull(Updater.read(""));
+        assertNull("not a release", Updater.read("{}"));
+    }
+
     @Test public void looksOnceADayEvenAfterTheClockWasWrong() {
         assertTrue("never looked", Updater.due(0, NOON));
         assertFalse(Updater.due(NOON, NOON + HOUR));

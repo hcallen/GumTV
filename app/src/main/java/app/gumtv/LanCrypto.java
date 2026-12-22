@@ -10,7 +10,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * Keeps what's typed on the phone page unreadable to others listening on the same Wi-Fi. (It can't stop one that
+ * Keeps what's typed on the phone page unreadable to others listening on the same home network. (It can't stop one that
  * changes the page on its way to the phone.) Browsers offer no encryption of
  * their own on plain-HTTP pages like this one, so the page agrees a one-time key with the TV (Diffie-Hellman,
  * RFC 3526 group 14) and uses HMAC-SHA256 to encrypt and seal the message. The other half is in assets/signin.html.

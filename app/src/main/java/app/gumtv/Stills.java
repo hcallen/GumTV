@@ -12,6 +12,9 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.Collections;
+import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * Pictures for videos whose creator didn't add one: a frame from the original file, kept on the TV.
@@ -22,6 +25,8 @@ final class Stills {
     private static final int WIDTH = 480;
     private static final Object one = new Object(), gate = new Object();
     private static boolean playing;
+    /** How often the player has started: work begun before the last time makes way for it. */
+    private static int plays;
 
     private Stills() {}
 
@@ -43,6 +48,7 @@ final class Stills {
     static void playing(boolean now) {
         synchronized (gate) {
             playing = now;
+            if (now) plays++;
             gate.notifyAll();
         }
     }
@@ -62,27 +68,28 @@ final class Stills {
         return new File(folder(), videoId.replaceAll("[^A-Za-z0-9_=-]", "_") + ".jpg");
     }
 
+    /** One that's on the TV already, or null. */
+    static byte[] kept(String url) throws IOException {
+        File f = file(parts(url)[2]);
+        return f.length() > 0 ? read(f) : null;
+    }
+
+    /** Token, length in seconds and video. */
+    private static String[] parts(String url) {
+        return url.substring(SCHEME.length()).split(":", 3);
+    }
+
     /** A JPEG, made now if need be. An empty file marks a video that gave none; it's tried again after a day. */
     static byte[] get(String url) throws IOException, InterruptedException {
-        String[] p = url.substring(SCHEME.length()).split(":", 3);
+        byte[] kept = kept(url); // without waiting for one that's being made
+        if (kept != null) return kept;
+        String[] p = parts(url);
         File f = file(p[2]);
-        if (f.length() > 0) return read(f); // without waiting for one that's being made
         synchronized (one) {
-            if (f.length() > 0) return read(f);
+            kept = kept(url);
+            if (kept != null) return kept;
             if (p[0].isEmpty() || f.exists() && System.currentTimeMillis() - f.lastModified() < News.DAY) throw new IOException("No still");
-            synchronized (gate) {
-                while (playing) gate.wait();
-            }
-            String from = Gumroad.file(p[0], p[2]);
-            byte[] jpeg = new byte[0];
-            if (!from.isEmpty() && Http.reachable(from)) {
-                Bitmap b = frame(from, Long.parseLong(p[1]));
-                if (b != null) {
-                    ByteArrayOutputStream out = new ByteArrayOutputStream();
-                    b.compress(Bitmap.CompressFormat.JPEG, 80, out);
-                    jpeg = out.toByteArray();
-                }
-            }
+            byte[] jpeg = betweenPlays(stop -> make(p[0], p[2], Long.parseLong(p[1]), stop));
             File part = new File(f.getPath() + ".part");
             try (FileOutputStream out = new FileOutputStream(part)) {
                 out.write(jpeg);
@@ -99,6 +106,40 @@ final class Stills {
         }
     }
 
+    interface Attempt {
+        /** Null when it stopped for the player. */
+        byte[] make(BooleanSupplier stop) throws IOException;
+    }
+
+    /** Waits until nothing plays, and starts again later when the player interrupts. */
+    static byte[] betweenPlays(Attempt work) throws IOException, InterruptedException {
+        while (true) {
+            int begun;
+            synchronized (gate) {
+                while (playing) gate.wait();
+                begun = plays;
+            }
+            byte[] made = work.make(() -> {
+                synchronized (gate) {
+                    return plays != begun;
+                }
+            });
+            if (made != null) return made;
+        }
+    }
+
+    /** A JPEG, empty when the video gives none, or null when it stopped for the player. */
+    private static byte[] make(String token, String id, long seconds, BooleanSupplier stop) throws IOException {
+        String from = Gumroad.file(token, id);
+        if (stop.getAsBoolean()) return null;
+        if (from.isEmpty() || !Http.reachable(from)) return new byte[0];
+        Bitmap b = stop.getAsBoolean() ? null : frame(from, seconds, stop);
+        if (b == null) return stop.getAsBoolean() ? null : new byte[0];
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        b.compress(Bitmap.CompressFormat.JPEG, 80, out);
+        return out.toByteArray();
+    }
+
     /** Files.readAllBytes would need Android 8. */
     private static byte[] read(File f) throws IOException {
         byte[] all = new byte[(int) f.length()];
@@ -108,15 +149,16 @@ final class Stills {
         return all;
     }
 
-    /** A frame a little way in, past the titles; another from further on when that one's nearly blank. */
-    private static Bitmap frame(String url, long seconds) {
+    /**
+     * A frame a little way in, past the titles; another from further on when that one's nearly blank.
+     * Android can't cut short a step it has begun, so it stops for the player between them.
+     */
+    private static Bitmap frame(String url, long seconds, BooleanSupplier stop) {
         MediaMetadataRetriever r = new MediaMetadataRetriever();
         try {
             r.setDataSource(url, Collections.singletonMap("User-Agent", Http.UA));
-            Bitmap b = at(r, seconds > 0 ? Math.min(60, seconds / 10) : 5);
-            if (b != null && !blank(b)) return b;
-            Bitmap later = at(r, seconds > 0 ? seconds * 2 / 5 : 30);
-            return later != null ? later : b;
+            return pick(() -> at(r, seconds > 0 ? Math.min(60, seconds / 10) : 5),
+                    () -> at(r, seconds > 0 ? seconds * 2 / 5 : 30), Stills::blank, stop);
         } catch (RuntimeException | OutOfMemoryError e) { // unreadable, or a format this TV doesn't know
             return null;
         } finally {
@@ -125,6 +167,16 @@ final class Stills {
             } catch (Exception ignored) {
             }
         }
+    }
+
+    /** The first frame, or the later one when that's missing or blank; null when it stopped for the player. */
+    static <T> T pick(Supplier<T> first, Supplier<T> later, Predicate<T> blank, BooleanSupplier stop) {
+        if (stop.getAsBoolean()) return null;
+        T b = first.get();
+        if (b != null && !blank.test(b)) return b;
+        if (stop.getAsBoolean()) return null;
+        T other = later.get();
+        return other != null || stop.getAsBoolean() ? other : b;
     }
 
     private static Bitmap at(MediaMetadataRetriever r, long second) {

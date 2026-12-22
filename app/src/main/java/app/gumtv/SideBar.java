@@ -26,6 +26,7 @@ final class SideBar {
     private final List<View> entries = new ArrayList<>();
     private final List<TextView> labels = new ArrayList<>();
     private View current; // the entry focus returns to
+    private ViewGroup content;
     private boolean open;
 
     SideBar(Activity a) {
@@ -82,7 +83,8 @@ final class SideBar {
     }
 
     /** Lays the menu over the content, which starts past the slim rail. */
-    FrameLayout wrap(View content) {
+    FrameLayout wrap(ViewGroup content) {
+        this.content = content;
         FrameLayout root = new FrameLayout(a);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH);
         lp.leftMargin = Ui.dp(a, RAIL);
@@ -92,25 +94,35 @@ final class SideBar {
         return root;
     }
 
-    void show(boolean on) {
-        view.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+    /** Shows or hides an entry, by its label. The first entry always shows: the menu goes back to it when its place is hidden. */
+    void show(TextView label, boolean on) {
+        View row = (View) label.getParent();
+        if ((row.getVisibility() == View.VISIBLE) == on) return;
+        row.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (!on && row == current) current = entries.get(0);
     }
 
     boolean isOpen() {
         return open;
     }
 
-    /** Opens the menu. False when it isn't showing. */
+    /** Opens the menu. */
     boolean focus() {
-        if (view.getVisibility() != View.VISIBLE) return false;
         setOpen(true);
         return current.requestFocus();
     }
 
-    /** Up and Down go through the entries and stop at the ends. */
+    /** Up and Down go through the entries that are showing and stop at the ends. */
     void move(int by) {
-        int i = Math.max(0, Math.min(entries.size() - 1, entries.indexOf(current) + by));
-        entries.get(i).requestFocus();
+        boolean[] shown = new boolean[entries.size()];
+        for (int i = 0; i < shown.length; i++) shown[i] = entries.get(i).getVisibility() == View.VISIBLE;
+        entries.get(step(shown, entries.indexOf(current), by)).requestFocus();
+    }
+
+    /** Where one press goes from an entry: the next one showing that way, or nowhere when there is none. */
+    static int step(boolean[] shown, int from, int by) {
+        for (int i = from + by; i >= 0 && i < shown.length; i += by) if (shown[i]) return i;
+        return from;
     }
 
     /** Called whenever focus moves: the menu closes when it leaves. */
@@ -119,9 +131,23 @@ final class SideBar {
         else if (open && now != null) setOpen(false);
     }
 
+    /** Lets the content take the focus back from the open menu. */
+    void release() {
+        content.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
+    }
+
+    /** Closes the menu when nothing took the focus from it: under a spinner there is nothing that can. */
+    void close() {
+        View focused = view.findFocus();
+        setOpen(false);
+        if (focused != null) focused.clearFocus();
+    }
+
     private void setOpen(boolean on) {
         open = on;
         view.setDescendantFocusability(on ? ViewGroup.FOCUS_AFTER_DESCENDANTS : ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        // Nothing under the open menu takes the focus by itself: a list that has just loaded would, and the next OK would land on it.
+        content.setDescendantFocusability(on ? ViewGroup.FOCUS_BLOCK_DESCENDANTS : ViewGroup.FOCUS_BEFORE_DESCENDANTS);
         for (TextView t : labels) t.setVisibility(on ? View.VISIBLE : View.GONE);
         ViewGroup.LayoutParams lp = view.getLayoutParams();
         lp.width = Ui.dp(a, on ? OPEN : RAIL);

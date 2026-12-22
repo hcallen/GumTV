@@ -6,6 +6,7 @@ import org.junit.Test;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import static org.junit.Assert.*;
 
 public class UiRefreshTest {
@@ -91,8 +92,66 @@ public class UiRefreshTest {
         assertEquals(false, MenuActivity.beside(2, 3, false, true));
     }
 
-    @Test public void purchasesAndFoldersHaveTheMenuToo() {
+    @Test public void purchasesFoldersAndTheSignInPageHaveTheMenuToo() {
         assertEquals(MenuActivity.class, MainActivity.class.getSuperclass());
         assertEquals(MenuActivity.class, ProductActivity.class.getSuperclass());
+        assertEquals(MenuActivity.class, LoginActivity.class.getSuperclass());
+    }
+
+    @Test public void theMenuOffersOnlyWhatWorksWithoutAnAccount() {
+        List<MenuActivity.Entry> out = new ArrayList<>(), in = new ArrayList<>();
+        for (MenuActivity.Entry e : MenuActivity.Entry.values()) {
+            if (e.offered(false)) out.add(e);
+            if (e.offered(true)) in.add(e);
+        }
+        assertEquals(Arrays.asList(MenuActivity.Entry.HOME, MenuActivity.Entry.UPDATE, MenuActivity.Entry.SIGN_IN), out);
+        assertEquals(Arrays.asList(MenuActivity.Entry.HOME, MenuActivity.Entry.SEARCH, MenuActivity.Entry.SORT, MenuActivity.Entry.FILTER,
+                MenuActivity.Entry.REFRESH, MenuActivity.Entry.UPDATE, MenuActivity.Entry.SIGN_OUT), in);
+    }
+
+    @Test public void theMenuClosesEvenWhenNothingCanTakeTheFocus() {
+        List<String> asked = new ArrayList<>();
+        MenuActivity.leave(() -> asked.add("last") && false, () -> asked.add("content") && false, () -> asked.add("close"));
+        assertEquals("under a spinner", Arrays.asList("last", "content", "close"), asked);
+        asked.clear();
+        MenuActivity.leave(() -> asked.add("last"), () -> asked.add("content"), () -> asked.add("close"));
+        assertEquals("the card it came from takes it", Arrays.asList("last"), asked);
+        asked.clear();
+        MenuActivity.leave(() -> asked.add("last") && false, () -> asked.add("content"), () -> asked.add("close"));
+        assertEquals(Arrays.asList("last", "content"), asked);
+    }
+
+    @Test public void aScreenThatGoesTakesItsOwnSheetsWithIt() {
+        android.app.Activity library = new android.app.Activity(), purchase = new android.app.Activity();
+        List<android.app.Dialog> open = Arrays.asList(Sheet.dialog(library), Sheet.dialog(purchase), Sheet.dialog(purchase)); // held, as showing ones are
+        assertEquals(2, Sheet.closeFor(purchase));
+        assertEquals("already closed", 0, Sheet.closeFor(purchase));
+        assertEquals(1, Sheet.closeFor(library));
+        assertEquals(3, open.size());
+    }
+
+    @Test public void upAndDownInTheMenuPassOverHiddenEntriesAndStopAtTheEnds() {
+        boolean[] signedOut = {true, false, false, false, false, true, true, false};
+        assertEquals(5, SideBar.step(signedOut, 0, 1));
+        assertEquals(6, SideBar.step(signedOut, 5, 1));
+        assertEquals("nothing showing below", 6, SideBar.step(signedOut, 6, 1));
+        assertEquals(0, SideBar.step(signedOut, 5, -1));
+        assertEquals("the top", 0, SideBar.step(signedOut, 0, -1));
+    }
+
+    /** Home, Refresh and Sign in answer in the page, so the menu closes; the rest open something over it. */
+    @Test public void theMenuClosesForWhatShowsInThePage() {
+        for (MenuActivity.Entry e : MenuActivity.Entry.values())
+            assertEquals(e.name(), e == MenuActivity.Entry.HOME || e == MenuActivity.Entry.REFRESH || e == MenuActivity.Entry.SIGN_IN, e.closes());
+    }
+
+    /** A card in the list is no place to go back to once a message has taken the list's place. */
+    @Test public void theFocusOnlyGoesBackToWhatIsStillPartOfThePage() {
+        Map<String, String> parent = Map.of("card", "row", "row", "list", "button", "message", "list", "page", "message", "page");
+        assertTrue(MenuActivity.within("card", "list", parent::get));
+        assertTrue("itself", MenuActivity.within("list", "list", parent::get));
+        assertFalse("the message shows now", MenuActivity.within("card", "message", parent::get));
+        assertFalse(MenuActivity.within("list", "message", parent::get));
+        assertFalse("nowhere", MenuActivity.within(null, "list", parent::get));
     }
 }

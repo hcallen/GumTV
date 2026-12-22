@@ -87,6 +87,7 @@ public class ProductActivity extends MenuActivity {
                 return adapter.getItemViewType(i) == Adapter.CARD ? 1 : COLUMNS;
             }
         });
+        layout.getSpanSizeLookup().setSpanIndexCacheEnabled(true);
         list.setLayoutManager(layout);
         list.setItemAnimator(null);
         list.setClipToPadding(false);
@@ -121,8 +122,8 @@ public class ProductActivity extends MenuActivity {
     @Override
     void filtered() {
         filter = Filter.now();
+        if (side.isOpen()) toContent();
         if (loaded) show();
-        else if (side.isOpen()) toContent();
     }
 
     /** Just this purchase. */
@@ -143,6 +144,12 @@ public class ProductActivity extends MenuActivity {
     @Override
     void signedOut() {
         MainActivity.open(this, null, true);
+    }
+
+    /** A purchase is only open with an account, so this is the same way out. */
+    @Override
+    void signIn() {
+        signedOut();
     }
 
     @Override
@@ -223,6 +230,7 @@ public class ProductActivity extends MenuActivity {
     }
 
     private void show() {
+        folders.clear(); // the entries below are new ones
         entries = Content.shown(content.entries, filter, Store::kinds);
         videos = Content.videos(entries);
         if (content.entries.isEmpty()) {
@@ -276,7 +284,7 @@ public class ProductActivity extends MenuActivity {
         p.title = title;
         p.thumb = thumb;
         final Content c = content;
-        App.run(this, () -> News.look(p, c, new Scan(Gumroad::content)), (found, err) -> {
+        App.scan(this, () -> News.look(p, c, new Scan(Gumroad::fetch)), (found, err) -> {
             if (err == null && found > 0) adapter.refreshCards();
         });
     }
@@ -506,10 +514,8 @@ public class ProductActivity extends MenuActivity {
                 card.setOnClickListener(v -> open(a, "", e.url, e.title, thumb, ""));
             } else {
                 Video v = e.video;
-                card.setOnClickListener(x -> {
-                    played = v;
-                    PlayerActivity.ask(a, content.token, v.id, content.title, v.thumb.isEmpty() ? thumb : v.thumb, v.title, Store.position(v), Store.duration(v));
-                });
+                card.setOnClickListener(x -> PlayerActivity.ask(a, content.token, v.id, content.title, v.thumb.isEmpty() ? thumb : v.thumb,
+                        v.title, Store.position(v), Store.duration(v), () -> played = v));
             }
             images.load(d.picture, card.picture, Ui.dp(a, 280));
         }

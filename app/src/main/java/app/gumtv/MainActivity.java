@@ -70,6 +70,7 @@ public class MainActivity extends MenuActivity {
                 return adapter.getItemViewType(i) == Adapter.PRODUCT ? 1 : COLUMNS;
             }
         });
+        lm.getSpanSizeLookup().setSpanIndexCacheEnabled(true); // or each card's column is counted from the first item at every layout
         grid.setLayoutManager(lm);
         grid.setItemAnimator(null);
         grid.setClipToPadding(false);
@@ -169,7 +170,7 @@ public class MainActivity extends MenuActivity {
     public void onBackPressed() {
         if (side.isOpen()) {
             backExits = true;
-            if (!toContent()) super.onBackPressed();
+            toContent();
         } else if (!query.isEmpty()) {
             query = "";
             reload();
@@ -269,7 +270,7 @@ public class MainActivity extends MenuActivity {
     private void lookForNew() {
         final boolean now = checkNow;
         checkNow = false;
-        App.run(this, () -> News.check(now), (found, err) -> {
+        App.scan(this, () -> News.check(now), (found, err) -> {
             if (err != null || found == 0 || products.isEmpty() || !query.isEmpty()) return;
             showTop();
         });
@@ -280,7 +281,8 @@ public class MainActivity extends MenuActivity {
         if (code == LOGIN && result == RESULT_OK) reload();
     }
 
-    private void signIn() {
+    @Override
+    void signIn() {
         startActivityForResult(new Intent(this, LoginActivity.class), LOGIN);
     }
 
@@ -290,9 +292,9 @@ public class MainActivity extends MenuActivity {
         query = "";
         order = sort();
         clear();
-        side.show(false);
         status.message("Watch what you've bought on Gumroad", "Sign in with your own Gumroad account to see your library.",
                 "Sign in", (Runnable) this::signIn);
+        account(false); // after the message: the focus has its button to go to when the menu's entries change
     }
 
     private void clear() {
@@ -313,6 +315,7 @@ public class MainActivity extends MenuActivity {
         order = sort();
         labels();
         status.loading(waiting(query, Filter.now()));
+        if (side.isOpen()) toContent(); // asked for from the menu: what loads gets the focus
         load();
     }
 
@@ -350,7 +353,7 @@ public class MainActivity extends MenuActivity {
                 signedOut();
                 return;
             }
-            side.show(true);
+            account(true);
             if (err != null) {
                 if (products.isEmpty()) status.message("Can't load your library", App.explain(err), "Try again", (Runnable) this::reload);
                 else pages = page; // keep what's there; Refresh tries again
@@ -508,7 +511,7 @@ public class MainActivity extends MenuActivity {
                 images.load(d.picture(), card.picture, Ui.dp(MainActivity.this, 210));
                 card.setOnClickListener(v -> {
                     if (history) PlayerActivity.ask(MainActivity.this, d.url(), d.id(), d.product(), d.cover(),
-                            d.title(), d.position(), d.duration());
+                            d.title(), d.position(), d.duration(), () -> {});
                     else ProductActivity.open(MainActivity.this, "", d.url(), d.product(), cover(d), d.id());
                 });
             }

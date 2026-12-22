@@ -1,7 +1,6 @@
 package app.gumtv;
 
 import android.annotation.SuppressLint;
-import android.app.Activity;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -25,7 +24,7 @@ import android.widget.TextView;
 import org.json.JSONObject;
 
 /** Gumroad's own sign-in page. The password goes straight to Gumroad; GumTV only keeps the session, as a browser does. */
-public class LoginActivity extends Activity {
+public class LoginActivity extends MenuActivity {
     private static final String LOGIN = "/login?next=%2Flibrary";
     private final Handler main = new Handler(Looper.getMainLooper());
     private SignInServer server;
@@ -49,6 +48,8 @@ public class LoginActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
+        // Coming back from the menu must not put the page's cursor in its first field: it would blink, and redraw, for good.
+        s.setNeedInitialFocus(false);
         CookieManager.getInstance().setAcceptCookie(true);
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -77,7 +78,8 @@ public class LoginActivity extends Activity {
         pointer = new PagePointer(this, web);
         frame.addView(pointer, new FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH));
         root.addView(frame, new LinearLayout.LayoutParams(0, Ui.MATCH, 1));
-        setContentView(root);
+        setContentWithMenu(root);
+        account(false);
         root.post(pointer::centre);
     }
 
@@ -116,7 +118,7 @@ public class LoginActivity extends Activity {
         ImageView qr = new ImageView(this);
         qr.setImageBitmap(SignInServer.qr(server.url(), Ui.dp(this, 190)));
         col.addView(qr, new LinearLayout.LayoutParams(Ui.dp(this, 190), Ui.dp(this, 190)));
-        label(col, "Scan with your camera, or open this on a phone or computer on the same Wi-Fi:", 14, Ui.DIM, false, 4).setPadding(0, Ui.dp(this, 14), 0, 0);
+        label(col, "Scan with your camera, or open this on a phone or computer on your home network:", 14, Ui.DIM, false, 4).setPadding(0, Ui.dp(this, 14), 0, 0);
         label(col, server.url().replace("http://", ""), 20, Ui.TEXT, true, 18);
         label(col, "Or use the remote: arrows move the pointer, OK clicks, Back goes back", 13, Ui.DIM, false, 0);
         return col;
@@ -199,13 +201,54 @@ public class LoginActivity extends Activity {
         return true;
     }
 
+    // ---------------- menu ----------------
+
+    @Override
+    void home() {
+        finish();
+    }
+
+    /** Starts the sign-in page again, wherever the remote has wandered to. */
+    @Override
+    void signIn() {
+        web.loadUrl(Gumroad.BASE + LOGIN);
+    }
+
+    @Override
+    View content() {
+        return web;
+    }
+
+    // Nobody is signed in here, so the menu never offers these.
+    @Override
+    void find(String what) {}
+
+    @Override
+    void sorted() {}
+
+    @Override
+    void filtered() {}
+
+    @Override
+    void refresh() {}
+
+    @Override
+    void signedOut() {}
+
+    /** Back closes the menu, goes back a page, then leaves. Left with the pointer at the page's left edge opens the menu, as at the start of a row of cards. */
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
             if (e.getAction() == KeyEvent.ACTION_UP) {
-                if (web.canGoBack()) web.goBack();
+                if (side.isOpen()) toContent();
+                else if (web.canGoBack()) web.goBack();
                 else finish();
             }
+            return true;
+        }
+        if (side.isOpen()) return super.dispatchKeyEvent(e);
+        if (e.getKeyCode() == KeyEvent.KEYCODE_DPAD_LEFT && pointer.atLeft()) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) side.focus();
             return true;
         }
         return pointer.handleKey(e) || super.dispatchKeyEvent(e);

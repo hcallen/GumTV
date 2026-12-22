@@ -11,7 +11,6 @@ import android.os.Looper;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
-import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.widget.FrameLayout;
 import android.widget.TextView;
@@ -27,8 +26,12 @@ import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.DataSpec;
 import androidx.media3.datasource.DefaultHttpDataSource;
-import androidx.media3.datasource.ResolvingDataSource;
+import androidx.media3.datasource.HttpDataSource;
+import androidx.media3.datasource.HttpUtil;
+import androidx.media3.datasource.TransferListener;
+import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory;
 import androidx.media3.exoplayer.hls.HlsMediaSource;
@@ -42,15 +45,24 @@ import androidx.media3.extractor.text.DefaultSubtitleParserFactory;
 import androidx.media3.extractor.text.SubtitleExtractor;
 import androidx.media3.ui.PlayerView;
 
+import java.io.EOFException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 
 /** Plays a purchase's videos and audio one after another, remembering where you stopped. */
 @androidx.annotation.OptIn(markerClass = UnstableApi.class)
 public class PlayerActivity extends Activity {
     private static final long SAVE_EVERY_MS = 10_000;
     private static final int CONTROLS_MS = 4000;
+    private static final int BUFFER_BYTES = 48 << 20;
+    private static final int RELOADS = 2;
     private static final java.util.concurrent.Executor uploads = java.util.concurrent.Executors.newSingleThreadExecutor();
     private Store.Watched lastSaved;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -68,30 +80,41 @@ public class PlayerActivity extends Activity {
     /** 0: best stream with captions, 1: without captions, 2: the original file. */
     private int attempt;
     private int request;
+    /** Fresh links are being asked for; the player is empty meanwhile. */
+    private boolean loading;
+    /** Where playback failed (ms), to go on from there; -1 when it didn't. */
+    private long failedAt = -1;
+    /** Fresh links tried since playback last got past a failure. */
+    private int reloads;
     /** Set once playback of this video has really begun, so a failed start can't overwrite the saved place. */
     private boolean started;
     /** "Start over" was chosen: ignore the saved place until this video has begun. */
     private boolean startOver;
-
-    static void open(Context c, String token, String fileId, String product, String thumb) {
-        open(c, token, fileId, product, thumb, false);
-    }
 
     static void open(Context c, String token, String fileId, String product, String thumb, boolean startOver) {
         c.startActivity(new Intent(c, PlayerActivity.class).putExtra("token", token).putExtra("file", fileId)
                 .putExtra("product", product).putExtra("thumb", thumb).putExtra("startOver", startOver));
     }
 
-    /** Plays a video; one that's part-way through asks first whether to continue or start again. */
-    static void ask(Activity a, String token, String fileId, String product, String thumb, String title, long pos, long duration) {
-        if (pos <= 0 || Parse.finished(pos, duration)) {
-            open(a, token, fileId, product, thumb);
-            return;
-        }
-        new Sheet(a, title)
-                .row("▶  Continue", "From " + Parse.clock(pos), () -> open(a, token, fileId, product, thumb, false))
-                .row("⏮  Start from the beginning", "", () -> open(a, token, fileId, product, thumb, true))
-                .show();
+    /**
+     * Plays a video; one that's part-way through asks first whether to continue or start again. opening runs when
+     * the player really opens: the question can be closed without an answer.
+     */
+    static void ask(Activity a, String token, String fileId, String product, String thumb, String title, long pos, long duration, Runnable opening) {
+        ask(pos, duration, opening, startOver -> open(a, token, fileId, product, thumb, startOver), play -> new Sheet(a, title)
+                .row("▶  Continue", "From " + Parse.clock(pos), () -> play.accept(false))
+                .row("⏮  Start from the beginning", "", () -> play.accept(true))
+                .show());
+    }
+
+    /** The same, with the opening and the question left to the caller. */
+    static void ask(long pos, long duration, Runnable opening, Consumer<Boolean> open, Consumer<Consumer<Boolean>> question) {
+        Consumer<Boolean> play = startOver -> {
+            opening.run();
+            open.accept(startOver);
+        };
+        if (pos <= 0 || Parse.finished(pos, duration)) play.accept(false);
+        else question.accept(play);
     }
 
     @Override
@@ -103,12 +126,10 @@ public class PlayerActivity extends Activity {
         product = i.getStringExtra("product");
         thumb = i.getStringExtra("thumb");
         startOver = b == null && i.getBooleanExtra("startOver", false);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(0xFF000000);
         view = new PlayerView(this);
-        view.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
         view.setShowSubtitleButton(true);
         view.setControllerShowTimeoutMs(CONTROLS_MS);
         view.setControllerAutoShow(false);
@@ -137,13 +158,10 @@ public class PlayerActivity extends Activity {
     protected void onStart() {
         super.onStart();
         Stills.playing(true);
-        // Gumroad's playlist and captions need the session; the video files are on other hosts and get no cookies.
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory().setUserAgent(Http.UA);
-        data = new ResolvingDataSource.Factory(http, spec -> {
-            String cookies = CookieManager.getInstance().getCookie(spec.uri.toString());
-            return cookies == null ? spec : spec.withAdditionalHeaders(Collections.singletonMap("Cookie", cookies));
-        });
+        data = () -> new Links(http.createDataSource());
         player = new ExoPlayer.Builder(this)
+                .setLoadControl(loadControl())
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(this, new DefaultExtractorsFactory()
                         .setConstantBitrateSeekingEnabled(true)).setDataSourceFactory(data))
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
@@ -158,13 +176,20 @@ public class PlayerActivity extends Activity {
                     started = true;
                     startOver = false;
                     status.hide();
+                    view.setShowBuffering(spinner(started));
                 }
-                if (state == Player.STATE_ENDED) ended();
+                keepAwake();
+                if (over(state, player.getMediaItemCount())) ended();
+            }
+
+            @Override
+            public void onPlayWhenReadyChanged(boolean play, int reason) {
+                keepAwake();
             }
 
             @Override
             public void onIsPlayingChanged(boolean playing) {
-                if (!playing && player != null && player.getPlaybackState() != Player.STATE_ENDED) save();
+                if (!playing && player != null && paused(player.getPlaybackState(), player.getPlayWhenReady())) save();
             }
 
             @Override
@@ -174,9 +199,21 @@ public class PlayerActivity extends Activity {
 
             @Override
             public void onPlayerError(PlaybackException e) {
-                if (attempt < 2) {
-                    attempt++;
-                    load();
+                if (started) {
+                    save();
+                    long at = player.getCurrentPosition();
+                    if (gotPast(failedAt, at)) reloads = 0;
+                    failedAt = at;
+                }
+                if (reload(started, e.errorCode, reloads)) {
+                    reloads++;
+                    load(false);
+                    return;
+                }
+                int next = fallback(attempt, !watch.stream.captions.isEmpty(), !watch.stream.hls.isEmpty(), !watch.stream.file.isEmpty());
+                if (next >= 0) {
+                    attempt = next;
+                    load(false);
                 } else {
                     failed("This can't be played", e.getErrorCodeName().replace("ERROR_CODE_", "").replace('_', ' ').toLowerCase(java.util.Locale.US));
                 }
@@ -223,22 +260,29 @@ public class PlayerActivity extends Activity {
         lastSaved = null;
         fileId = id;
         attempt = 0;
-        load();
+        reloads = 0;
+        failedAt = -1;
+        load(true);
     }
 
-    /** Asks for fresh links each time, because Gumroad's expire. */
-    private void load() {
+    /** Asks for fresh links each time, because Gumroad's expire. Without play, a paused video stays paused. */
+    private void load(boolean play) {
         final int r = ++request;
         final String id = fileId;
         started = false;
+        loading = true;
         player.stop();
         player.clearMediaItems();
+        if (play) player.setPlayWhenReady(true);
+        view.setShowBuffering(spinner(started));
         status.loading();
+        keepAwake();
         App.run(this, () -> {
             if (content == null) content = Gumroad.cached(token, product);
             return Gumroad.watch(content, id);
         }, (w, err) -> {
             if (r != request || player == null) return;
+            loading = false;
             if (err != null) {
                 failed("Can't play this", App.explain(err));
                 return;
@@ -267,12 +311,11 @@ public class PlayerActivity extends Activity {
                     length = local.duration;
                 }
             }
-            if (startOver || Parse.finished(pos, length)) pos = 0;
-            if (hls) player.setMediaSource(hls(item.build(), captions), pos * 1000);
-            else player.setMediaItem(item.setSubtitleConfigurations(captions).build(), pos * 1000);
-            if (pos > 0) say("Continuing from " + Parse.clock(pos), 3500);
+            long from = from(failedAt, startOver, pos, length);
+            if (hls) player.setMediaSource(hls(item.build(), captions), from);
+            else player.setMediaItem(item.setSubtitleConfigurations(captions).build(), from);
+            if (from >= 1000) say("Continuing from " + Parse.clock(from / 1000), 3500);
             player.prepare();
-            player.play();
             if (!audio) view.requestFocus();
             else if (!before) view.findViewById(androidx.media3.ui.R.id.exo_play_pause).requestFocus(); // from then on it stays where it's put
         });
@@ -321,12 +364,14 @@ public class PlayerActivity extends Activity {
     }
 
     private void failed(String what, String why) {
+        keepAwake();
         status.message(what, why, "Try again", (Runnable) () -> play(fileId), "Go back", (Runnable) this::finish);
     }
 
     private void ended() {
         save();
-        if (index >= 0 && index + 1 < videos.size()) play(videos.get(index + 1).id);
+        int next = beside(videos, fileId, 1);
+        if (next >= 0) play(videos.get(next).id);
         else finish();
     }
 
@@ -360,9 +405,11 @@ public class PlayerActivity extends Activity {
         }));
     }
 
-    private void skipTo(int i) {
-        if (i < 0 || i >= videos.size()) return;
+    private void skip(int by) {
+        int i = beside(videos, fileId, by);
+        if (i < 0) return;
         save();
+        startOver = false; // that was asked for the file that was picked
         play(videos.get(i).id);
     }
 
@@ -387,13 +434,15 @@ public class PlayerActivity extends Activity {
     public boolean dispatchKeyEvent(KeyEvent e) {
         int k = e.getKeyCode();
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
-        if (player == null || status.getVisibility() == View.VISIBLE) return super.dispatchKeyEvent(e);
+        if (player == null) return super.dispatchKeyEvent(e);
+        if (loading && waits(k)) return true;
+        if (status.getVisibility() == View.VISIBLE) return super.dispatchKeyEvent(e);
         if (k == KeyEvent.KEYCODE_BACK && !audio && view.isControllerFullyVisible()) {
             if (!down) view.hideController();
             return true;
         }
         if (k == KeyEvent.KEYCODE_MEDIA_NEXT || k == KeyEvent.KEYCODE_MEDIA_PREVIOUS) {
-            if (down && e.getRepeatCount() == 0) skipTo(index + (k == KeyEvent.KEYCODE_MEDIA_NEXT ? 1 : -1));
+            if (down && e.getRepeatCount() == 0) skip(k == KeyEvent.KEYCODE_MEDIA_NEXT ? 1 : -1);
             return true;
         }
         boolean back = k == KeyEvent.KEYCODE_MEDIA_REWIND, forward = k == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD;
@@ -417,6 +466,213 @@ public class PlayerActivity extends Activity {
         return state == Player.STATE_READY && !play ? Player.STATE_IDLE : state;
     }
 
+    /** Keys that do nothing while a file's links load: they would bring up the controls of a player with nothing in it. */
+    static boolean waits(int key) {
+        switch (key) {
+            case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_NUMPAD_ENTER:
+            case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_DPAD_RIGHT: case KeyEvent.KEYCODE_DPAD_UP: case KeyEvent.KEYCODE_DPAD_DOWN:
+            case KeyEvent.KEYCODE_MEDIA_PLAY: case KeyEvent.KEYCODE_MEDIA_PAUSE: case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+            case KeyEvent.KEYCODE_MEDIA_REWIND: case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /** Whether a file has played to its end. An empty player says so too when it's prepared. */
+    static boolean over(int state, int items) {
+        return state == Player.STATE_ENDED && items > 0;
+    }
+
+    /** Whether playing stopped at a place worth saving, not just to buffer after a seek. The end is saved by ended(). */
+    static boolean paused(int state, boolean play) {
+        return state != Player.STATE_ENDED && !(state == Player.STATE_BUFFERING && play);
+    }
+
+    private void keepAwake() {
+        view.setKeepScreenOn(awake(loading, player.getPlaybackState(), player.getPlayWhenReady()));
+    }
+
+    /** A paused video or a message lets the TV go to sleep. */
+    static boolean awake(boolean loading, int state, boolean play) {
+        return loading || play && (state == Player.STATE_BUFFERING || state == Player.STATE_READY);
+    }
+
+    /** Until a file has begun, the loading message has the only spinner. */
+    static int spinner(boolean started) {
+        return started ? PlayerView.SHOW_BUFFERING_WHEN_PLAYING : PlayerView.SHOW_BUFFERING_NEVER;
+    }
+
+    /** The place in the list before or after a file, or -1. Counted from the file asked for last, even while it loads. */
+    static int beside(List<Video> videos, String id, int by) {
+        int at = Content.indexOf(videos, id);
+        return at < 0 || at + by < 0 || at + by >= videos.size() ? -1 : at + by;
+    }
+
+    /** Links expire while a video is paused: one that was playing gets fresh ones before anything else is tried. */
+    static boolean reload(boolean started, int error, int reloads) {
+        return started && reloads < RELOADS && error >= PlaybackException.ERROR_CODE_IO_UNSPECIFIED
+                && error < PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED;
+    }
+
+    /** Whether a failure (ms) is somewhere else than the one before. */
+    static boolean gotPast(long before, long now) {
+        return Math.abs(now - before) > 30_000;
+    }
+
+    /** The next attempt that plays something else than this one did, or -1. */
+    static int fallback(int attempt, boolean captions, boolean hls, boolean file) {
+        if (attempt == 0 && captions) return 1;
+        return attempt < 2 && hls && file ? 2 : -1;
+    }
+
+    /** Where to begin (ms): where playback failed, else the saved place (seconds) unless that's the end. */
+    static long from(long failedAt, boolean startOver, long pos, long length) {
+        if (failedAt >= 0) return failedAt;
+        return startOver || Parse.finished(pos, length) ? 0 : pos * 1000;
+    }
+
+    /** The library's own limit is about 144 MB, too much for a small TV box. */
+    static DefaultLoadControl loadControl() {
+        return new DefaultLoadControl.Builder().setTargetBufferBytes(BUFFER_BYTES).build();
+    }
+
+    /** Follows redirects for as long as the addresses have cookies. Each gets only its own; the answer is null when the last has none. */
+    static Http.End follow(String address, String range, UnaryOperator<String> cookies, Http.Ask net) throws IOException {
+        return Http.follow(address, 8, url -> {
+            String own = cookies.apply(url.toString());
+            if (own == null) return null;
+            HttpURLConnection c = net.of(url);
+            c.setRequestProperty("Cookie", own);
+            if (range != null) c.setRequestProperty("Range", range);
+            return c;
+        }, (c, url) -> {});
+    }
+
+    /**
+     * Gumroad's playlist and captions need the session, and may redirect to file storage, which mustn't get it. The
+     * library's own source sends the same headers to every address, so it only opens those without cookies.
+     */
+    private static final class Links implements DataSource {
+        private final DataSource files;
+        private final Told told = new Told();
+        private boolean elsewhere;
+        private HttpURLConnection connection;
+        private InputStream in;
+        private DataSpec spec;
+        private Uri uri;
+        private long left;
+
+        Links(DataSource files) {
+            this.files = files;
+        }
+
+        /** Whichever of the two reads the bytes tells the speed meter. */
+        @Override
+        public void addTransferListener(TransferListener l) {
+            files.addTransferListener(l);
+            told.listeners.add(l);
+        }
+
+        @Override
+        public long open(DataSpec asked) throws IOException {
+            spec = asked;
+            try {
+                Http.End end = follow(asked.uri.toString(), HttpUtil.buildRangeRequestHeader(asked.position, asked.length),
+                        CookieManager.getInstance()::getCookie, Http::connect);
+                uri = Uri.parse(end.url().toString());
+                connection = end.answer();
+                elsewhere = connection == null;
+                if (!elsewhere) return read(connection.getResponseCode());
+            } catch (HttpDataSource.HttpDataSourceException e) {
+                throw e;
+            } catch (IOException e) {
+                throw HttpDataSource.HttpDataSourceException.createForIOException(e, asked, HttpDataSource.HttpDataSourceException.TYPE_OPEN);
+            }
+            return files.open(asked.withUri(uri));
+        }
+
+        private long read(int code) throws IOException {
+            if (code < 200 || code > 299)
+                throw new HttpDataSource.InvalidResponseCodeException(code, connection.getResponseMessage(), null, connection.getHeaderFields(), spec, new byte[0]);
+            in = connection.getInputStream();
+            told.start(this, spec);
+            long skip = code == 200 ? spec.position : 0; // it sent the whole file
+            long length = HttpUtil.getContentLength(connection.getHeaderField("Content-Length"), connection.getHeaderField("Content-Range"));
+            left = spec.length != C.LENGTH_UNSET ? spec.length : length != C.LENGTH_UNSET ? length - skip : C.LENGTH_UNSET;
+            while (skip > 0) {
+                long n = in.skip(skip);
+                if (n <= 0 && in.read() < 0) throw new EOFException();
+                skip -= Math.max(1, n);
+            }
+            return left;
+        }
+
+        @Override
+        public int read(byte[] buffer, int offset, int length) throws IOException {
+            if (elsewhere) return files.read(buffer, offset, length);
+            if (length == 0) return 0;
+            if (left == 0) return C.RESULT_END_OF_INPUT;
+            try {
+                int n = in.read(buffer, offset, left == C.LENGTH_UNSET ? length : (int) Math.min(length, left));
+                if (n < 0) return C.RESULT_END_OF_INPUT;
+                told.bytes(n);
+                if (left != C.LENGTH_UNSET) left -= n;
+                return n;
+            } catch (IOException e) {
+                throw HttpDataSource.HttpDataSourceException.createForIOException(e, spec, HttpDataSource.HttpDataSourceException.TYPE_READ);
+            }
+        }
+
+        @Override
+        public Uri getUri() {
+            return elsewhere ? files.getUri() : uri;
+        }
+
+        @Override
+        public Map<String, List<String>> getResponseHeaders() {
+            return elsewhere ? files.getResponseHeaders() : connection == null ? Collections.emptyMap() : connection.getHeaderFields();
+        }
+
+        @Override
+        public void close() throws IOException {
+            if (elsewhere) files.close();
+            if (connection != null) connection.disconnect();
+            told.end();
+            elsewhere = false;
+            connection = null;
+            in = null;
+            uri = null;
+        }
+    }
+
+    /** Tells the speed meter what a source reads over a connection of its own, as the library's sources do. */
+    static final class Told {
+        final List<TransferListener> listeners = new ArrayList<>(1);
+        private DataSource source;
+        private DataSpec spec;
+
+        void start(DataSource source, DataSpec spec) {
+            this.source = source;
+            this.spec = spec;
+            for (TransferListener l : listeners) {
+                l.onTransferInitializing(source, spec, true);
+                l.onTransferStart(source, spec, true);
+            }
+        }
+
+        void bytes(int n) {
+            if (source != null) for (TransferListener l : listeners) l.onBytesTransferred(source, spec, true, n);
+        }
+
+        /** Once for each start: a source is closed whether or not it opened. */
+        void end() {
+            if (source == null) return;
+            for (TransferListener l : listeners) l.onTransferEnd(source, spec, true);
+            source = null;
+        }
+    }
+
     /** Points the controller's next and previous buttons at the purchase's other files. */
     private final class Skipping extends ForwardingPlayer {
         Skipping(Player p) {
@@ -428,28 +684,34 @@ public class PlayerActivity extends Activity {
             return shownState(super.getPlaybackState(), getPlayWhenReady());
         }
 
+        /** The play button prepares an idle player, but an empty one would only report that it has ended. */
+        @Override
+        public void prepare() {
+            if (getMediaItemCount() > 0) super.prepare();
+        }
+
         @Override
         public Commands getAvailableCommands() {
             return super.getAvailableCommands().buildUpon()
-                    .addIf(COMMAND_SEEK_TO_NEXT, index + 1 < videos.size())
-                    .addIf(COMMAND_SEEK_TO_PREVIOUS, index > 0).build();
+                    .addIf(COMMAND_SEEK_TO_NEXT, beside(videos, fileId, 1) >= 0)
+                    .addIf(COMMAND_SEEK_TO_PREVIOUS, beside(videos, fileId, -1) >= 0).build();
         }
 
         @Override
         public boolean isCommandAvailable(int c) {
-            if (c == COMMAND_SEEK_TO_NEXT) return index + 1 < videos.size();
-            if (c == COMMAND_SEEK_TO_PREVIOUS) return index > 0;
+            if (c == COMMAND_SEEK_TO_NEXT) return beside(videos, fileId, 1) >= 0;
+            if (c == COMMAND_SEEK_TO_PREVIOUS) return beside(videos, fileId, -1) >= 0;
             return super.isCommandAvailable(c);
         }
 
         @Override
         public void seekToNext() {
-            skipTo(index + 1);
+            skip(1);
         }
 
         @Override
         public void seekToPrevious() {
-            skipTo(index - 1);
+            skip(-1);
         }
     }
 }

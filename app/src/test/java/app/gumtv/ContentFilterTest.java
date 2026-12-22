@@ -2,6 +2,8 @@ package app.gumtv;
 
 import static org.junit.Assert.assertEquals;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.junit.Test;
 
 import java.util.Arrays;
@@ -84,5 +86,24 @@ public class ContentFilterTest {
         List<Content.Entry> all = Arrays.asList(file("c", false), outer);
         assertEquals("Outer(b Inner(a)) Inner(a)", tree(Content.reopen(all, Arrays.asList(outer, inner))));
         assertEquals("Inner isn't at the top", "", tree(Content.reopen(all, Arrays.asList(inner))));
+    }
+
+    private static JSONObject untitled(String type, String file) throws Exception {
+        return new JSONObject().put("type", "folder").put("name", "").put("children", new JSONArray().put(
+                new JSONObject().put("id", file).put("file_name", file).put(type, "mp3".equals(type) ? "" : "/s/" + file).put("extension", type)));
+    }
+
+    @Test
+    public void theSecondUnnamedFolderReopensAsItself() throws Exception {
+        JSONObject props = new JSONObject().put("content", new JSONObject().put("content_items",
+                new JSONArray().put(untitled("stream_url", "film")).put(untitled("mp3", "song")).put(untitled("mp3", "tune"))));
+        List<Content.Entry> before = Parse.content(props, "").entries, after = Parse.content(props, "").entries;
+        assertEquals("Untitled(film) Untitled(song) Untitled(tune)", tree(before));
+        assertEquals("Untitled(song)", tree(Content.reopen(after, Arrays.asList(before.get(1)))));
+        assertEquals("Untitled(film)", tree(Content.reopen(after, Arrays.asList(before.get(0)))));
+        List<Content.Entry> audio = Content.shown(after, Filter.AUDIO, key -> 0);
+        assertEquals("also when a filter hides the first", "Untitled(song)", tree(Content.reopen(audio, Arrays.asList(before.get(1)))));
+        assertEquals("the first isn't there to go back to", "", tree(Content.reopen(audio, Arrays.asList(before.get(0)))));
+        assertEquals("and back to everything", "Untitled(song)", tree(Content.reopen(after, Arrays.asList(audio.get(0)))));
     }
 }

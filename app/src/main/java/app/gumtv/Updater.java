@@ -17,6 +17,7 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.math.BigInteger;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -66,23 +67,23 @@ final class Updater {
         }
     }
 
-    /** Part by part, as numbers: 0.10 is newer than 0.9. */
+    /** Part by part, as numbers of any length: 0.10 is newer than 0.9. */
     static int compare(String a, String b) {
         String[] x = a.split("\\D+"), y = b.split("\\D+");
         for (int i = 0; i < Math.max(x.length, y.length); i++) {
-            int by = Integer.compare(part(x, i), part(y, i));
+            int by = part(x, i).compareTo(part(y, i));
             if (by != 0) return by;
         }
         return 0;
     }
 
-    private static int part(String[] parts, int i) {
-        return i >= parts.length || parts[i].isEmpty() ? 0 : Integer.parseInt(parts[i]);
+    private static BigInteger part(String[] parts, int i) {
+        return i >= parts.length || parts[i].isEmpty() ? BigInteger.ZERO : new BigInteger(parts[i]);
     }
 
     /** Once a day. A last time in the future is from before the clock was set right. */
     static boolean due(long last, long now) {
-        return now < last || now - last >= News.DAY;
+        return App.due(last, now, News.DAY);
     }
 
     /** Whether it's time for the day's check; saying yes uses it up, so a failed one waits for tomorrow too. */
@@ -103,14 +104,23 @@ final class Updater {
 
     /** The newer version found by the last check, or null. */
     static Release waiting() {
-        String json = Store.prefs().getString(LATEST, "");
-        if (json.isEmpty()) return null;
+        Release r = read(Store.prefs().getString(LATEST, ""));
+        return r != null && r.newerThan(BuildConfig.VERSION_NAME) ? r : null;
+    }
+
+    private static String readFrom;
+    private static Release readRelease;
+
+    /** The release in a stored answer, or null. Each answer is read once: the menu asks at every load and return. */
+    static synchronized Release read(String json) {
+        if (json.equals(readFrom)) return readRelease;
+        Release r = null;
         try {
-            Release r = Release.parse(json);
-            return r.newerThan(BuildConfig.VERSION_NAME) ? r : null;
-        } catch (JSONException e) {
-            return null;
+            if (!json.isEmpty()) r = Release.parse(json);
+        } catch (JSONException ignored) {
         }
+        readFrom = json;
+        return readRelease = r;
     }
 
     /** Shows a new version by itself once; after that it waits in the menu. */
@@ -165,6 +175,13 @@ final class Updater {
     /** Android only accepts it as an update when it's GumTV, signed with the same key. */
     private static void handOver(Context c, byte[] apk) throws IOException {
         PackageInstaller installer = c.getPackageManager().getPackageInstaller();
+        // A try that never got its yes (Home was pressed meanwhile) still holds its copy of the update.
+        for (PackageInstaller.SessionInfo old : installer.getMySessions()) {
+            try {
+                installer.abandonSession(old.getSessionId());
+            } catch (RuntimeException ignored) {
+            }
+        }
         PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         params.setAppPackageName(c.getPackageName());
         int id = installer.createSession(params);

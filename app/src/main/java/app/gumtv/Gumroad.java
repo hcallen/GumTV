@@ -1,6 +1,6 @@
 package app.gumtv;
 
-import android.util.LruCache;
+import androidx.collection.LruCache;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -20,6 +20,7 @@ import java.util.concurrent.Future;
 final class Gumroad {
     static final String BASE = BuildConfig.BASE;
     private static final LruCache<String, Content> contents = new LruCache<>(8);
+    private static final long RECENT = 5 * 60_000; // how long links and an opened purchase are used again
 
     private static final ExecutorService checks = Executors.newFixedThreadPool(3);
 
@@ -86,8 +87,15 @@ final class Gumroad {
         return Parse.library(p.props);
     }
 
-    /** The videos and audio behind a purchase link, an update's page or a bundle's product. */
+    /** A purchase that's being opened, kept for the player. */
     static Content content(String url, String title) throws IOException {
+        Content c = fetch(url, title);
+        Session.publish(() -> contents.put(c.token, c));
+        return c;
+    }
+
+    /** The videos and audio behind a purchase link, an update's page or a bundle's product. Scans use this: it keeps nothing. */
+    static Content fetch(String url, String title) throws IOException {
         String token = Parse.token(new URL(url).getPath());
         Parse.Page p = page(token.isEmpty() ? url : BASE + "/d/" + token);
         if ("Posts/Show".equals(p.component)) {
@@ -99,23 +107,28 @@ final class Gumroad {
         Content c = Parse.content(p.props, title);
         if (c.token.isEmpty()) c.token = token;
         c.csrf = p.csrf;
-        Session.publish(() -> contents.put(c.token, c));
+        c.loaded = System.currentTimeMillis();
         return c;
     }
 
-    /** The same, remembered from when it was last opened. */
+    /** The same, remembered if it was opened just now. An older one could have a place that's since moved on another device. */
     static Content cached(String token, String title) throws IOException {
         Content c = contents.get(token);
-        return c != null ? c : content(BASE + "/d/" + token, title);
+        return c != null && recent(c.loaded) ? c : content(BASE + "/d/" + token, title);
+    }
+
+    private static boolean recent(long time) {
+        return !App.due(time, System.currentTimeMillis(), RECENT);
     }
 
     /** Whether a purchase or one of its updates has what the filter shows. Null when that can't be told right now. */
     static Boolean has(Parse.Product p, Filter filter) throws SignedOut {
         Boolean known = filter.in(Store.kinds(p.id));
         if (known != null) return known;
+        if (Store.gone(p.id)) return null;
         try {
-            Content c = content(p.url, p.title);
-            Scan scan = new Scan(Gumroad::content);
+            Content c = fetch(p.url, p.title);
+            Scan scan = new Scan(Gumroad::fetch);
             News.look(p, c, scan);
             int found = scan.kinds(c, filter.kinds, Store::kinds, (update, kinds) -> Session.publish(() -> Store.addKinds(update, kinds)));
             Session.publish(() -> Store.addKinds(p.id, found));
@@ -123,6 +136,7 @@ final class Gumroad {
         } catch (SignedOut e) {
             throw e;
         } catch (IOException e) {
+            if (Scan.permanent(e)) Session.publish(() -> Store.noteGone(p.id));
             return null;
         }
     }
@@ -192,7 +206,7 @@ final class Gumroad {
 
         JSONObject get(String of) {
             JSONObject now = data;
-            return now != null && of.equals(token) && System.currentTimeMillis() - time < 5 * 60_000 ? now : null;
+            return now != null && of.equals(token) && recent(time) ? now : null;
         }
 
         void keep(String of, JSONObject loaded) {

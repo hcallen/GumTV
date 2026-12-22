@@ -19,7 +19,7 @@ final class SearchBar {
 
     /** Opens it with the search there is now, or none. done gets what to look for; empty means everything. */
     static void open(Activity a, String now, Consumer<String> done) {
-        Dialog dialog = new Dialog(a, R.style.Theme_GumTV_Sheet);
+        Dialog dialog = Sheet.dialog(a);
         Consumer<String> finish = what -> {
             dialog.dismiss();
             done.accept(what);

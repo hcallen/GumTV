@@ -115,8 +115,11 @@ def props_for(path, query):
 
 
 # Sign in with anything@example.com / secret, then code 123456. Same fields as Gumroad's own forms.
-LOGIN_PAGE = """<form method=post action=/login>%s<input type=email name=email><input type=password autocomplete=current-password name=password><button type=submit>Login</button></form>"""
-CODE_PAGE = """<h3>To protect your account, we have sent an Authentication Token to me@example.com. Please enter it here to continue.</h3><form method=post action=/two-factor>%s<input type=text name=token><button type=submit>Login</button></form>"""
+STYLE = """<meta name=viewport content="width=device-width"><style>body{margin:0;background:#f4f4f0;font:16px sans-serif}h1,h3,form{width:300px;margin:0 auto}
+h1{padding:130px 0 16px;font-size:26px}h3{padding:90px 0 16px;font-weight:normal}
+input,button{display:block;box-sizing:border-box;width:100%%;margin-bottom:14px;padding:14px;font:inherit;border:1px solid #888;border-radius:6px}button{background:#111;color:#fff}</style>"""
+LOGIN_PAGE = STYLE + """<h1>Log in</h1><form method=post action=/login>%s<input type=email name=email placeholder=Email><input type=password autocomplete=current-password name=password placeholder=Password><button type=submit>Login</button></form>"""
+CODE_PAGE = STYLE + """<h3>To protect your account, we have sent an Authentication Token to me@example.com. Please enter it here to continue.</h3><form method=post action=/two-factor>%s<input type=text name=token placeholder=Code><button type=submit>Login</button></form>"""
 
 
 NOTES = "**New in 9.9**\r\n" + "".join(f"- **Change {i}**: something in GumTV works better than it did, told in a sentence that needs two lines.\r\n" for i in range(1, 9)) \

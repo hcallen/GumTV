@@ -289,21 +289,57 @@ final class Ui {
         return picture(c, new ColorDrawable(0xFF101315));
     }
 
-    /** The placeholder is drawn only until there's a picture, not under it. */
     private static ImageView picture(Context c, Drawable placeholder) {
-        ImageView i = new ImageView(c) {
-            @Override
-            protected void onDraw(Canvas canvas) {
-                if (getDrawable() != null) {
-                    super.onDraw(canvas);
-                    return;
-                }
-                placeholder.setBounds(0, 0, getWidth(), getHeight());
-                placeholder.draw(canvas);
-            }
-        };
+        ImageView i = new Picture(c, placeholder);
         i.setScaleType(ImageView.ScaleType.CENTER_CROP);
         return i;
+    }
+
+    /**
+     * The placeholder is drawn only until there's a picture, not under it. The view must have a fixed size:
+     * a new picture then leaves the layout alone, which ImageView would redo for every one of another size.
+     */
+    static class Picture extends ImageView {
+        private final Drawable placeholder;
+        private boolean swapping;
+
+        Picture(Context c, Drawable placeholder) {
+            super(c);
+            this.placeholder = placeholder;
+        }
+
+        /** setImageBitmap comes through here too. */
+        @Override
+        public void setImageDrawable(Drawable d) {
+            swapping = true;
+            swap(d);
+            swapping = false;
+        }
+
+        void swap(Drawable d) {
+            super.setImageDrawable(d);
+        }
+
+        @Override
+        public void requestLayout() {
+            if (swapping) return;
+            layOutAgain();
+            super.requestLayout();
+        }
+
+        /** Told of each layout that does go ahead. */
+        void layOutAgain() {
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            if (getDrawable() != null) {
+                super.onDraw(canvas);
+                return;
+            }
+            placeholder.setBounds(0, 0, getWidth(), getHeight());
+            placeholder.draw(canvas);
+        }
     }
 
     /** A picture that shows a play mark until it has something better. */

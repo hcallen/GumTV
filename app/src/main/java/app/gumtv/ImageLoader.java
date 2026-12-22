@@ -21,15 +21,16 @@ final class ImageLoader {
             return value.getByteCount();
         }
     };
-    private final java.util.Map<String, Long> failed = Collections.synchronizedMap(new java.util.HashMap<>());
+    final java.util.Map<String, Long> failed = Collections.synchronizedMap(new java.util.HashMap<>());
     private final ImageRequests<ImageView> requests = new ImageRequests<>();
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
-    /** Stills are slow to make, so they wait in their own line. */
+    /** Stills are slow to make, so those not on the TV yet wait in their own line. */
     private final ExecutorService slow = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
 
     void load(final String url, final ImageView iv, final int maxPx) {
         final String key = Session.current().key(url + "@" + maxPx);
+        if (requests.shows(iv, key)) return;
         Long failedAt = url == null ? null : failed.get(url);
         if (url == null || url.isEmpty() || (failedAt != null && System.currentTimeMillis() - failedAt < 60_000)) {
             requests.bind(iv, key, false);
@@ -39,18 +40,27 @@ final class ImageLoader {
         Bitmap hit = cache.get(key);
         if (hit != null) {
             requests.bind(iv, key, false);
-            iv.setImageBitmap(hit);
+            show(iv, key, hit);
             return;
         }
         iv.setImageDrawable(null);
         if (pool.isShutdown()) return; // the screen is closing
         if (!requests.bind(iv, key, true)) return; // already on its way: shown on every card waiting for it
+        fetch(pool, url, key, maxPx);
+    }
+
+    private void fetch(ExecutorService line, String url, String key, int maxPx) {
         try {
-            (Stills.is(url) ? slow : pool).execute(Session.bind(() -> {
+            line.execute(Session.bind(() -> {
                 if (!requests.needed(key)) return;
                 Bitmap bmp = null;
                 try {
-                    bmp = read(url, maxPx);
+                    byte[] data = line == slow ? Stills.get(url) : data(url);
+                    if (data == null) { // a still that has to be made
+                        fetch(slow, url, key, maxPx);
+                        return;
+                    }
+                    bmp = decode(data, maxPx);
                 } catch (Exception | OutOfMemoryError ignored) {
                 }
                 final Bitmap result = bmp;
@@ -61,7 +71,7 @@ final class ImageLoader {
                 main.post(() -> {
                     java.util.List<ImageView> waiting = requests.finish(key);
                     if (result != null && !pool.isShutdown())
-                        for (ImageView v : waiting) v.setImageBitmap(result);
+                        for (ImageView v : waiting) show(v, key, result);
                 });
             }));
         } catch (java.util.concurrent.RejectedExecutionException ignored) {
@@ -69,19 +79,48 @@ final class ImageLoader {
         }
     }
 
-    /** The picture, at least maxPx wide when it's that big; null when it can't be shown. Call off the main thread. */
-    static Bitmap read(String url, int maxPx) throws java.io.IOException, InterruptedException {
-        byte[] data = Stills.is(url) ? Stills.get(url) : Http.getImage(url, 3 * 1024 * 1024);
+    private void show(ImageView v, String key, Bitmap picture) {
+        v.setImageBitmap(picture);
+        requests.show(v, key);
+    }
+
+    /**
+     * The picture, or null when it can't be shown or is a still that isn't on the TV yet: this never waits for one
+     * to be made. Call off the main thread.
+     */
+    static Bitmap read(String url, int maxPx) throws java.io.IOException {
+        byte[] data = data(url);
+        return data == null ? null : decode(data, maxPx);
+    }
+
+    private static byte[] data(String url) throws java.io.IOException {
+        return Stills.is(url) ? Stills.kept(url) : Http.getImage(url, 3 * 1024 * 1024);
+    }
+
+    private static Bitmap decode(byte[] data, int maxPx) {
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(data, 0, data.length, o);
+        Bitmap b = BitmapFactory.decodeByteArray(data, 0, data.length, fit(o.outWidth, o.outHeight, maxPx));
+        if (b != null) b.setDensity(Bitmap.DENSITY_NONE); // the scaling below leaves a made-up one
+        return b;
+    }
+
+    /** No bigger than it takes for the shorter side to be maxPx, which fills a square card and a wide one. */
+    static BitmapFactory.Options fit(int width, int height, int maxPx) {
+        BitmapFactory.Options o = new BitmapFactory.Options();
         int sample = 1;
         if (maxPx > 0) {
-            while (o.outWidth / (sample * 2) >= maxPx && o.outHeight / (sample * 2) >= maxPx / 2) sample *= 2;
+            while (width / (sample * 2) >= maxPx && height / (sample * 2) >= maxPx / 2) sample *= 2;
         }
-        o = new BitmapFactory.Options();
         o.inSampleSize = sample;
-        return BitmapFactory.decodeByteArray(data, 0, data.length, o);
+        int shorter = Math.min(width, height) / sample;
+        if (maxPx > 0 && shorter > maxPx) {
+            o.inScaled = true;
+            o.inDensity = shorter;
+            o.inTargetDensity = maxPx;
+        }
+        return o;
     }
 
     static void forget() {

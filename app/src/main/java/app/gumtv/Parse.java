@@ -187,6 +187,7 @@ final class Parse {
             }
         }
 
+        Content.number(c.entries);
         links(c, content.optJSONArray("bundle_products"), "In this bundle", "url");
         links(c, content.optJSONArray("posts"), "Updates", "view_url");
         return c;
