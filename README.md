@@ -99,7 +99,7 @@ GumTV 0.1 and older versions can't update themselves. Install the new version ov
 
 - You sign in on Gumroad's own page. GumTV keeps the session, as a browser does, and never stores your password.
 - What you type on the phone page is encrypted between the phone and the TV, and the page exists only while the sign-in screen is open.
-- GumTV talks to Gumroad, the servers it plays from, and GitHub, where it looks for a new version once a day. Like any website, GitHub sees your internet address, but nothing about your account or library.
+- GumTV talks to Gumroad, the servers it plays from, and GitHub, where it looks for new versions and downloads them. Like any website, GitHub sees your internet address, but nothing about your account or library.
 
 ## Build
 
@@ -110,7 +110,7 @@ You need JDK 17 and the Android SDK (platform 35).
 ./gradlew testDebugUnitTest
 ```
 
-To try it without an account, run `tools/mock_server.py` and build with `./gradlew assembleDebug -PmockBase=http://<this computer's address>:8787`. The debug build installs alongside the real app as "GumTV debug". Sign in with any email, the password `secret` and the code `123456`.
+To try it without an account, run `tools/mock_server.py` (it needs ffmpeg the first time) and build with `./gradlew assembleDebug -PmockBase=http://<this computer's address>:8787`. The debug build installs alongside the real app as "GumTV debug". Sign in with any email, the password `secret` and the code `123456`.
 
 ## Credits
 
