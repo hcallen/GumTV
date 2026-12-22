@@ -114,12 +114,16 @@ def props_for(path, query):
     return None
 
 
-# Sign in with anything@example.com / secret, then code 123456. Same fields as Gumroad's own forms.
+# Sign in with anything@example.com / secret, then code 123456. The pages are built as Gumroad's own (2026-12-22): the email
+# is a plain text box, other forms bring hidden boxes, and what went wrong shows in a note outside the form, hidden again
+# after three seconds with its words left in.
 STYLE = """<meta name=viewport content="width=device-width"><style>body{margin:0;background:#f4f4f0;font:16px sans-serif}h1,h3,form{width:300px;margin:0 auto}
 h1{padding:130px 0 16px;font-size:26px}h3{padding:90px 0 16px;font-weight:normal}
-input,button{display:block;box-sizing:border-box;width:100%%;margin-bottom:14px;padding:14px;font:inherit;border:1px solid #888;border-radius:6px}button{background:#111;color:#fff}</style>"""
-LOGIN_PAGE = STYLE + """<h1>Log in</h1><form method=post action=/login>%s<input type=email name=email placeholder=Email><input type=password autocomplete=current-password name=password placeholder=Password><button type=submit>Login</button></form>"""
-CODE_PAGE = STYLE + """<h3>To protect your account, we have sent an Authentication Token to me@example.com. Please enter it here to continue.</h3><form method=post action=/two-factor>%s<input type=text name=token placeholder=Code><button type=submit>Login</button></form>"""
+input,button{display:block;box-sizing:border-box;width:100%%;margin-bottom:14px;padding:14px;font:inherit;border:1px solid #888;border-radius:6px}button{background:#111;color:#fff}
+[role=alert]{position:fixed;top:24px;left:0;right:0;width:274px;margin:auto;padding:12px;border:1px solid #888;border-radius:6px;background:#fff}
+.said{animation:gone 0s 3s forwards}@keyframes gone{to{visibility:hidden}}</style>"""
+LOGIN_PAGE = STYLE + """%s<h1>Log in</h1><form method=post action=/login><input type=text autocomplete=email name=email placeholder=Email><input type=password autocomplete=current-password name=password placeholder=Password><button type=submit>Login</button></form><form method=post action=/login><input type=hidden name=authenticity_token value=x><button type=button>Stripe</button></form>"""
+CODE_PAGE = STYLE + """%s<h3>To protect your account, we have sent an Authentication Token to me@example.com. Please enter it here to continue.</h3><form method=post action=/two-factor><input type=hidden name=authenticity_token value=x><input type=text name=token placeholder=Code><button type=submit>Login</button></form>"""
 
 
 NOTES = "**New in 9.9**\r\n" + "".join(f"- **Change {i}**: something in GumTV works better than it did, told in a sentence that needs two lines.\r\n" for i in range(1, 9)) \
@@ -148,7 +152,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path, _, query = self.path.partition("?")
-        alert = '<div role="alert">That was not right. Please try again.</div>' if "wrong" in query else ""
+        alert = '<div role="alert" class="said">That was not right. Please try again.</div>' if "wrong" in query else '<div role="alert" style="visibility:hidden"></div>'
         if path in ("/login", "/two-factor"):
             return self.send(200, "text/html", ((LOGIN_PAGE if path == "/login" else CODE_PAGE) % alert).encode())
         if path == "/library" and "mock_signed_in" not in self.headers.get("Cookie", ""):
