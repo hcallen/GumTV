@@ -9,24 +9,24 @@ Watch the videos and play the audio you've bought on [Gumroad](https://gumroad.c
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/purchase.jpg" alt="A course with a lesson and its folders, and the menu at the left edge" width="100%"><br>A purchase, with its lesson and folders laid out as they are on Gumroad</td>
-<td width="50%" valign="top"><img src="docs/screenshots/folder.jpg" alt="Inside a folder: workshop videos with their pictures and lengths" width="100%"><br>Inside a folder, where every video has a picture and its length</td>
+<td width="50%" valign="top"><img src="docs/screenshots/purchase.jpg" alt="A course with a lesson and its folders, and the menu at the left edge" width="100%"><br>Open a purchase and find its lessons and folders as they are on Gumroad</td>
+<td width="50%" valign="top"><img src="docs/screenshots/folder.jpg" alt="Inside a folder: workshop videos with their pictures and lengths" width="100%"><br>Browse a folder's videos by their pictures and lengths</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/video.jpg" alt="A video with the player's controls showing" width="100%"><br>A video playing, with the controls for captions, speed and the next video</td>
-<td width="50%" valign="top"><img src="docs/screenshots/audio.jpg" alt="A song playing, with the album cover on the screen" width="100%"><br>A song playing, with its album cover on the screen</td>
+<td width="50%" valign="top"><img src="docs/screenshots/video.jpg" alt="A video with the player's controls showing" width="100%"><br>Play videos with captions and playback speed, one after another</td>
+<td width="50%" valign="top"><img src="docs/screenshots/audio.jpg" alt="A song playing, with the album cover on the screen" width="100%"><br>Play albums, audiobooks and podcasts with their covers</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/continue.jpg" alt="Choosing whether to continue a video or start from the beginning" width="100%"><br>A video you've started asks whether to continue or start from the beginning</td>
-<td width="50%" valign="top"><img src="docs/screenshots/filter.jpg" alt="The filter: audio, video, audio and video, or all" width="100%"><br>The library filter: audio, video, both or everything</td>
+<td width="50%" valign="top"><img src="docs/screenshots/continue.jpg" alt="Choosing whether to continue a video or start from the beginning" width="100%"><br>Continue where you stopped, or start from the beginning</td>
+<td width="50%" valign="top"><img src="docs/screenshots/filter.jpg" alt="The filter: audio, video, audio and video, or all" width="100%"><br>Filter the library by audio, video, both or everything</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/search.jpg" alt="The search bar above the keyboard" width="100%"><br>Searching the library</td>
-<td width="50%" valign="top"><img src="docs/screenshots/menu.jpg" alt="The menu open over the library" width="100%"><br>The menu, open over the library</td>
+<td width="50%" valign="top"><img src="docs/screenshots/search.jpg" alt="The search bar above the keyboard" width="100%"><br>Search your whole library</td>
+<td width="50%" valign="top"><img src="docs/screenshots/menu.jpg" alt="The menu open over the library" width="100%"><br>Open the menu from the left edge of any page</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/sign-in.jpg" alt="The sign-in screen with a QR code" width="100%"><br>The sign-in screen, with a QR code to sign in from your phone</td>
-<td width="50%" valign="top"><img src="docs/screenshots/update.jpg" alt="The update pop-up with the release notes" width="100%"><br>The update pop-up, with what's new in the version</td>
+<td width="50%" valign="top"><img src="docs/screenshots/sign-in.jpg" alt="The sign-in screen with a QR code" width="100%"><br>Sign in from your phone by scanning a QR code</td>
+<td width="50%" valign="top"><img src="docs/screenshots/update.jpg" alt="The update pop-up with the release notes" width="100%"><br>Update from inside the app and read what's new</td>
 </tr>
 </table>
 
