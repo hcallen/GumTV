@@ -1,32 +1,32 @@
 # GumTV
 
-Watch the videos and play the audio you've bought on [Gumroad](https://gumroad.com) right on your TV. GumTV runs on Android TV, Google TV and Amazon Fire TV.
+Watch the videos and play the audio you've bought on [Gumroad](https://gumroad.com) on your TV. GumTV runs on Android TV, Google TV and Amazon Fire TV.
 
 > [!IMPORTANT]
-> **GumTV is an unofficial app.** It's an independent project, not made, endorsed or supported by Gumroad.
+> GumTV is an unofficial app. It's an independent project, not made, endorsed or supported by Gumroad.
 
 ![The home screen: what you were playing, then the newest videos and audio](docs/screenshots/home.jpg)
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/purchase.jpg" alt="A course with a lesson and its folders, and the menu at the left edge" width="100%"><br><b>Purchases:</b> lessons and folders, laid out as they are on Gumroad</td>
-<td width="50%" valign="top"><img src="docs/screenshots/folder.jpg" alt="Inside a folder: workshop videos with their pictures and lengths" width="100%"><br><b>Folders:</b> every video with a picture and its length</td>
+<td width="50%" valign="top"><img src="docs/screenshots/purchase.jpg" alt="A course with a lesson and its folders, and the menu at the left edge" width="100%"><br>A purchase's lessons and folders, laid out as they are on Gumroad</td>
+<td width="50%" valign="top"><img src="docs/screenshots/folder.jpg" alt="Inside a folder: workshop videos with their pictures and lengths" width="100%"><br>Inside a folder, every video has a picture and its length</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/video.jpg" alt="A video with the player's controls showing" width="100%"><br><b>Video:</b> captions, playback speed and automatic play of the next one</td>
-<td width="50%" valign="top"><img src="docs/screenshots/audio.jpg" alt="A song playing, with the album cover on the screen" width="100%"><br><b>Audio:</b> albums, audiobooks and podcasts, with their covers</td>
+<td width="50%" valign="top"><img src="docs/screenshots/video.jpg" alt="A video with the player's controls showing" width="100%"><br>Video, with captions, playback speed and automatic play of the next one</td>
+<td width="50%" valign="top"><img src="docs/screenshots/audio.jpg" alt="A song playing, with the album cover on the screen" width="100%"><br>Albums, audiobooks and podcasts play with their covers</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/continue.jpg" alt="Choosing whether to continue a video or start from the beginning" width="100%"><br><b>Continue</b> where you stopped, here or on the website</td>
-<td width="50%" valign="top"><img src="docs/screenshots/filter.jpg" alt="The filter: audio, video, audio and video, or all" width="100%"><br><b>Filter:</b> audio, video, both or everything</td>
+<td width="50%" valign="top"><img src="docs/screenshots/continue.jpg" alt="Choosing whether to continue a video or start from the beginning" width="100%"><br>Continue where you stopped, here or on the website</td>
+<td width="50%" valign="top"><img src="docs/screenshots/filter.jpg" alt="The filter: audio, video, audio and video, or all" width="100%"><br>Filter by audio, video, both or everything</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/search.jpg" alt="The search bar above the keyboard" width="100%"><br><b>Search</b> your whole library</td>
-<td width="50%" valign="top"><img src="docs/screenshots/menu.jpg" alt="The menu open over the library" width="100%"><br><b>Menu:</b> at the left edge of every page</td>
+<td width="50%" valign="top"><img src="docs/screenshots/search.jpg" alt="The search bar above the keyboard" width="100%"><br>Search your whole library</td>
+<td width="50%" valign="top"><img src="docs/screenshots/menu.jpg" alt="The menu open over the library" width="100%"><br>The menu sits at the left edge of every page</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/sign-in.jpg" alt="The sign-in screen with a QR code" width="100%"><br><b>Sign in</b> with your phone</td>
-<td width="50%" valign="top"><img src="docs/screenshots/update.jpg" alt="The update pop-up with the release notes" width="100%"><br><b>Updates</b> from inside the app</td>
+<td width="50%" valign="top"><img src="docs/screenshots/sign-in.jpg" alt="The sign-in screen with a QR code" width="100%"><br>Sign in with your phone</td>
+<td width="50%" valign="top"><img src="docs/screenshots/update.jpg" alt="The update pop-up with the release notes" width="100%"><br>Updates from inside the app</td>
 </tr>
 </table>
 
@@ -34,14 +34,14 @@ Watch the videos and play the audio you've bought on [Gumroad](https://gumroad.c
 
 ## Features
 
-- **Your whole library**, with search, sorting, and a filter for audio, video, both or everything.
-- **Video and audio** (MP3, M4A, AAC, FLAC and WAV), one after another, with captions and playback speed.
-- **Remembers your place** on the TV and in your Gumroad account, so the website and the TV stay in sync.
-- **Continue playing and Newest** on the home screen: pick one and it plays, with a New label on what creators have just added.
-- **Pages, folders, bundles and memberships**, laid out as they are on Gumroad, with a picture for every video.
-- **Easy sign-in**: scan a QR code and type on your phone, or use the remote.
-- **Updates** from inside the app, with what's new in each version.
-- **Small and made for the remote**: the app is only about 1 MB.
+- Your whole library is there, with search, sorting, and a filter for audio, video, both or everything.
+- Videos and audio (MP3, M4A, AAC, FLAC and WAV) play one after another, with captions and playback speed.
+- GumTV remembers your place on the TV and in your Gumroad account, so the website and the TV stay in sync.
+- The home screen has Continue playing and Newest: pick something and it plays. What creators have just added gets a New label.
+- Pages, folders, bundles and memberships are laid out as they are on Gumroad, with a picture for every video.
+- To sign in, scan a QR code and type on your phone, or use the remote.
+- Updates install from inside the app and show what's new in each version.
+- The app is about 1 MB and is made for the remote.
 
 ## Install
 
