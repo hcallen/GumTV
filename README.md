@@ -17,16 +17,16 @@ Watch the videos and play the audio you've bought on [Gumroad](https://gumroad.c
 <td width="50%" valign="top"><img src="docs/screenshots/audio.jpg" alt="A song playing, with the album cover on the screen" width="100%"><br><b>Audio:</b> albums, audiobooks and podcasts, with their covers</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/continue.jpg" alt="Choosing whether to continue a video or start from the beginning" width="100%"><br><b>Continue</b> where you stopped, here or on the website</td>
+<td width="50%" valign="top"><img src="docs/screenshots/continue.jpg" alt="Choosing whether to continue a video or start from the beginning" width="100%"><br><b>Continue</b> where you stopped, or start from the beginning</td>
 <td width="50%" valign="top"><img src="docs/screenshots/filter.jpg" alt="The filter: audio, video, audio and video, or all" width="100%"><br><b>Filter:</b> audio, video, both or everything</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/screenshots/search.jpg" alt="The search bar above the keyboard" width="100%"><br><b>Search</b> your whole library</td>
-<td width="50%" valign="top"><img src="docs/screenshots/menu.jpg" alt="The menu open over the library" width="100%"><br><b>Menu:</b> at the left edge of every page</td>
+<td width="50%" valign="top"><img src="docs/screenshots/menu.jpg" alt="The menu open over the library" width="100%"><br><b>Menu:</b> home, search, sort, filter, refresh and updates, at the left edge of every page</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/sign-in.jpg" alt="The sign-in screen with a QR code" width="100%"><br><b>Sign in</b> with your phone</td>
-<td width="50%" valign="top"><img src="docs/screenshots/update.jpg" alt="The update pop-up with the release notes" width="100%"><br><b>Updates</b> from inside the app</td>
+<td width="50%" valign="top"><img src="docs/screenshots/sign-in.jpg" alt="The sign-in screen with a QR code" width="100%"><br><b>Sign in</b> with your phone, by scanning a QR code</td>
+<td width="50%" valign="top"><img src="docs/screenshots/update.jpg" alt="The update pop-up with the release notes" width="100%"><br><b>Updates</b> from inside the app, with what's new</td>
 </tr>
 </table>
 
